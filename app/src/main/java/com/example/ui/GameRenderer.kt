@@ -11,6 +11,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import com.example.game.DragonBossState
+import com.example.game.DragonBossType
 import com.example.game.EnemyState
 import com.example.game.EnemyType
 import com.example.game.GameData
@@ -46,118 +47,158 @@ fun DrawScope.renderGameWorld(engine: GameEngine) {
     val cy = engine.cameraY + shakeY
 
     drawAtmosphericSky(engine, pal, cx)
+    drawTrees(engine, pal, cx, cy)
     drawTiles(engine, pal, cx, cy)
     drawCheckpointAndExit(engine, cx, cy)
     drawPickups(engine, cx, cy)
     drawEnemies(engine, cx, cy)
-    engine.boss?.takeIf { !it.defeated }?.let { drawDragonBoss(it, engine.time, cx, cy) }
+
+    val activeBoss = engine.boss
+    if (activeBoss != null) {
+      if (!activeBoss.defeated) {
+        drawDragonBoss(activeBoss, engine.time, cx, cy)
+      } else if (engine.screen == GameScreen.FATALITY && engine.fatalityTimer < 1.5f) {
+        // Shaking stunned Dragon during Fatality strike build-up!
+        val jitterX = sin(engine.fatalityTimer * 85f) * 3f
+        val jitterY = cos(engine.fatalityTimer * 75f) * 2f
+        drawDragonBoss(activeBoss, engine.time, cx - jitterX, cy - jitterY)
+      }
+    }
+
     drawPlayer(engine, cx, cy)
     drawCompanions(engine, cx, cy)
     drawProjectilesAndParticles(engine, cx, cy)
     drawDynamicLighting(engine, pal, cx, cy)
     drawAmbientMotes(engine, pal)
+
+    if (engine.screen == GameScreen.FATALITY) {
+      drawFatalityCutscene(engine, cx, cy)
+    }
   }
 }
 
 private fun DrawScope.drawAtmosphericSky(engine: GameEngine, pal: SeasonPalette, cx: Float) {
   val w = GameData.VIRTUAL_W
   val h = GameData.VIRTUAL_H
+  val isDay = engine.isDayMode
 
-  // Deep multi-stop gradient sky
+  // Day vs Night Multi-stop Gradient Sky
   drawRect(
     brush = Brush.verticalGradient(
-      0f to pal.skyTop,
-      0.55f to pal.skyMid,
-      1f to pal.skyBot,
+      0f to (if (isDay) pal.daySkyTop else pal.skyTop),
+      0.55f to (if (isDay) pal.daySkyMid else pal.skyMid),
+      1f to (if (isDay) pal.daySkyBot else pal.skyBot),
     ),
     size = Size(w, h),
   )
 
-  // Twinkling starlight / ash sky specks
-  for (i in 0 until 24) {
-    val sx = ((i * 73 + 19 - cx * 0.02f) % w + w) % w
-    val sy = (i * 37 + 11) % (h * 0.55f)
-    val twinkle = 0.25f + 0.55f * abs(sin(engine.time * 1.8f + i))
+  if (isDay) {
+    // Radiant Sun + Drifting Soft Clouds
+    val sunX = w * 0.78f - cx * 0.03f
+    val sunY = 46f
     drawCircle(
-      color = pal.mote.copy(alpha = twinkle * 0.55f),
-      radius = if (i % 4 == 0) 1.4f else 0.9f,
-      center = Offset(sx, sy),
+      brush = Brush.radialGradient(
+        listOf(Color(0x99FFF7B8), Color(0x33FFD166), Color.Transparent),
+        center = Offset(sunX, sunY),
+        radius = 84f,
+      ),
+      radius = 84f,
+      center = Offset(sunX, sunY),
     )
-  }
+    drawCircle(Color(0xFFFFF5B8), 22f, Offset(sunX, sunY))
 
-  // Seasonal Celestial Moon / Solar Eclipse
-  val moonX = w * 0.77f - cx * 0.04f
-  val moonY = 50f
-  when (engine.levelSeason) {
-    1 -> {
-      // Blood Moon with volumetric crimson halo
-      drawCircle(
-        brush = Brush.radialGradient(
-          listOf(Color(0x66FF3B7F), Color.Transparent),
-          center = Offset(moonX, moonY),
-          radius = 60f,
-        ),
-        radius = 60f,
-        center = Offset(moonX, moonY),
-      )
-      drawCircle(Color(0xFFD93860), 23f, Offset(moonX, moonY))
-      drawCircle(Color(0xFF9E1C3F), 5f, Offset(moonX - 7f, moonY - 5f))
-      drawCircle(Color(0xFF9E1C3F), 6f, Offset(moonX + 6f, moonY + 5f))
+    for (i in 0 until 5) {
+      val clX = ((i * 115f + engine.time * 6f - cx * 0.08f) % (w + 120f) + (w + 120f)) % (w + 120f) - 60f
+      val clY = 30f + (i % 3) * 22f
+      drawOval(Color.White.copy(alpha = 0.28f), Offset(clX, clY), Size(46f, 14f))
+      drawOval(Color.White.copy(alpha = 0.24f), Offset(clX + 12f, clY - 6f), Size(28f, 14f))
     }
-    2 -> {
-      // Blazing Solar Eclipse
+  } else {
+    // Twinkling Night Stars
+    for (i in 0 until 26) {
+      val sx = ((i * 73 + 19 - cx * 0.02f) % w + w) % w
+      val sy = (i * 37 + 11) % (h * 0.55f)
+      val twinkle = 0.25f + 0.55f * abs(sin(engine.time * 1.8f + i))
       drawCircle(
-        brush = Brush.radialGradient(
-          listOf(Color(0x88FF8822), Color.Transparent),
+        color = pal.mote.copy(alpha = twinkle * 0.55f),
+        radius = if (i % 4 == 0) 1.4f else 0.9f,
+        center = Offset(sx, sy),
+      )
+    }
+
+    // Seasonal Celestial Moon / Solar Eclipse
+    val moonX = w * 0.77f - cx * 0.04f
+    val moonY = 50f
+    when (engine.levelSeason) {
+      1 -> {
+        drawCircle(
+          brush = Brush.radialGradient(
+            listOf(Color(0x66FF3B7F), Color.Transparent),
+            center = Offset(moonX, moonY),
+            radius = 60f,
+          ),
+          radius = 60f,
           center = Offset(moonX, moonY),
+        )
+        drawCircle(Color(0xFFD93860), 23f, Offset(moonX, moonY))
+        drawCircle(Color(0xFF9E1C3F), 5f, Offset(moonX - 7f, moonY - 5f))
+        drawCircle(Color(0xFF9E1C3F), 6f, Offset(moonX + 6f, moonY + 5f))
+      }
+      2 -> {
+        drawCircle(
+          brush = Brush.radialGradient(
+            listOf(Color(0x88FF8822), Color.Transparent),
+            center = Offset(moonX, moonY),
+            radius = 68f,
+          ),
           radius = 68f,
-        ),
-        radius = 68f,
-        center = Offset(moonX, moonY),
-      )
-      drawCircle(Color(0xFFFFA833), 24f, Offset(moonX, moonY))
-      drawCircle(Color(0xFF140504), 19.5f, Offset(moonX, moonY))
-    }
-    3 -> {
-      // Haunted Harvest Moon
-      drawCircle(
-        brush = Brush.radialGradient(
-          listOf(Color(0x55FFB84D), Color.Transparent),
           center = Offset(moonX, moonY),
+        )
+        drawCircle(Color(0xFFFFA833), 24f, Offset(moonX, moonY))
+        drawCircle(Color(0xFF140504), 19.5f, Offset(moonX, moonY))
+      }
+      3 -> {
+        drawCircle(
+          brush = Brush.radialGradient(
+            listOf(Color(0x55FFB84D), Color.Transparent),
+            center = Offset(moonX, moonY),
+            radius = 60f,
+          ),
           radius = 60f,
-        ),
-        radius = 60f,
-        center = Offset(moonX, moonY),
-      )
-      drawCircle(Color(0xFFF5B849), 22f, Offset(moonX, moonY))
-      drawCircle(Color(0xFFC4842B), 4.5f, Offset(moonX - 6f, moonY + 4f))
-    }
-    else -> {
-      // Aurora + Frost Moon
-      val auroraWave = sin(engine.time * 0.9f) * 8f
-      drawRect(
-        brush = Brush.verticalGradient(
-          listOf(Color.Transparent, Color(0x2E5CE8FF), Color.Transparent),
-          startY = 12f + auroraWave,
-          endY = 92f + auroraWave,
-        ),
-        topLeft = Offset(0f, 10f),
-        size = Size(w, 90f),
-      )
-      drawCircle(
-        brush = Brush.radialGradient(
-          listOf(Color(0x6680E5FF), Color.Transparent),
           center = Offset(moonX, moonY),
+        )
+        drawCircle(Color(0xFFF5B849), 22f, Offset(moonX, moonY))
+        drawCircle(Color(0xFFC4842B), 4.5f, Offset(moonX - 6f, moonY + 4f))
+      }
+      else -> {
+        val auroraWave = sin(engine.time * 0.9f) * 8f
+        drawRect(
+          brush = Brush.verticalGradient(
+            listOf(Color.Transparent, Color(0x2E5CE8FF), Color.Transparent),
+            startY = 12f + auroraWave,
+            endY = 92f + auroraWave,
+          ),
+          topLeft = Offset(0f, 10f),
+          size = Size(w, 90f),
+        )
+        drawCircle(
+          brush = Brush.radialGradient(
+            listOf(Color(0x6680E5FF), Color.Transparent),
+            center = Offset(moonX, moonY),
+            radius = 62f,
+          ),
           radius = 62f,
-        ),
-        radius = 62f,
-        center = Offset(moonX, moonY),
-      )
-      drawCircle(Color(0xFFCFF4FF), 22f, Offset(moonX, moonY))
+          center = Offset(moonX, moonY),
+        )
+        drawCircle(Color(0xFFCFF4FF), 22f, Offset(moonX, moonY))
+      }
     }
   }
 
-  // Far Parallax Gothic Cathedral Spires & Ridges
+  // Far Parallax Gothic Spires
+  val farColor = if (isDay) pal.dayParallaxFar else pal.parallaxFar
+  val midColor = if (isDay) pal.dayParallaxMid else pal.parallaxMid
+
   for (i in -1..9) {
     val px = ((i * 78f - cx * 0.16f) % (w + 156f) + (w + 156f)) % (w + 156f) - 78f
     val spireH = 74f + (i % 3) * 26f
@@ -169,33 +210,111 @@ private fun DrawScope.drawAtmosphericSky(engine: GameEngine, pal: SeasonPalette,
       lineTo(px + 32f, h)
       close()
     }
-    drawPath(path, pal.parallaxFar)
-    // Tiny lit gothic window slit
-    drawRect(
-      color = pal.accent.copy(alpha = 0.35f),
-      topLeft = Offset(px + 12f, h - spireH + 14f),
-      size = Size(4f, 10f),
-    )
+    drawPath(path, farColor)
+    if (!isDay) {
+      drawRect(
+        color = pal.accent.copy(alpha = 0.35f),
+        topLeft = Offset(px + 12f, h - spireH + 14f),
+        size = Size(4f, 10f),
+      )
+    }
   }
 
-  // Mid Parallax Ruined Pillars & Trees
+  // Mid Parallax Ruined Pillars & Trees Silhouette
   for (i in -1..13) {
     val px = ((i * 54f - cx * 0.36f) % (w + 108f) + (w + 108f)) % (w + 108f) - 54f
     val colH = 38f + ((i * 19) % 32)
-    drawRect(pal.parallaxMid, Offset(px, h - colH), Size(14f, colH))
-    drawRect(pal.parallaxMid, Offset(px - 6f, h - colH + 8f), Size(26f, 4f))
+    drawRect(midColor, Offset(px, h - colH), Size(14f, colH))
+    drawRect(midColor, Offset(px - 6f, h - colH + 8f), Size(26f, 4f))
   }
 
-  // Atmospheric ground mist
+  // Atmospheric Ground Mist
   drawRect(
     brush = Brush.verticalGradient(
-      listOf(Color.Transparent, pal.skyBot.copy(alpha = 0.42f)),
+      listOf(Color.Transparent, (if (isDay) pal.daySkyBot else pal.skyBot).copy(alpha = 0.38f)),
       startY = h * 0.68f,
       endY = h,
     ),
     topLeft = Offset(0f, h * 0.68f),
     size = Size(w, h * 0.32f),
   )
+}
+
+/**
+ * Draws detailed seasonal trees placed across the stage terrain.
+ */
+private fun DrawScope.drawTrees(engine: GameEngine, pal: SeasonPalette, cx: Float, cy: Float) {
+  for (tree in engine.trees) {
+    val tx = tree.x - cx
+    val ty = tree.y - cy
+    if (tx < -45f || tx > GameData.VIRTUAL_W + 45f) continue
+
+    val sway = sin(engine.time * 1.6f + tree.x * 0.05f) * 1.8f
+    val h = tree.height
+
+    // Gnarled Trunk + Branches
+    drawRect(
+      color = pal.treeTrunk,
+      topLeft = Offset(tx - 4f, ty - h * 0.58f),
+      size = Size(8f, h * 0.58f),
+    )
+    // Roots flare
+    drawLine(pal.treeTrunk, Offset(tx, ty - 6f), Offset(tx - 8f, ty), strokeWidth = 3f)
+    drawLine(pal.treeTrunk, Offset(tx, ty - 6f), Offset(tx + 8f, ty), strokeWidth = 3f)
+    // Left & Right limbs
+    drawLine(pal.treeTrunk, Offset(tx, ty - h * 0.42f), Offset(tx - 12f + sway * 0.4f, ty - h * 0.66f), strokeWidth = 3f, cap = StrokeCap.Round)
+    drawLine(pal.treeTrunk, Offset(tx, ty - h * 0.48f), Offset(tx + 12f + sway * 0.4f, ty - h * 0.70f), strokeWidth = 3f, cap = StrokeCap.Round)
+
+    if (engine.levelSeason == 4) {
+      // Eternal Winter: Layered Snow-Laden Evergreen Pine Tree
+      for (tier in 0..2) {
+        val baseY = ty - h * (0.34f + tier * 0.21f)
+        val halfW = (20f - tier * 4.5f)
+        val peakY = baseY - 22f
+        val bough = Path().apply {
+          moveTo(tx + sway * (0.4f + tier * 0.2f), peakY)
+          lineTo(tx - halfW, baseY)
+          lineTo(tx + halfW, baseY)
+          close()
+        }
+        drawPath(bough, pal.treeLeafDark)
+        // Frost/Snow highlight edge
+        val snow = Path().apply {
+          moveTo(tx + sway * (0.4f + tier * 0.2f), peakY)
+          lineTo(tx - halfW * 0.65f, baseY - 6f)
+          lineTo(tx + halfW * 0.65f, baseY - 6f)
+          close()
+        }
+        drawPath(snow, pal.treeLeafLight.copy(alpha = 0.78f))
+      }
+    } else {
+      // Spring Blossom / Summer Ember / Autumn Oak Canopy Clusters
+      val topY = ty - h * 0.72f
+      drawCircle(pal.treeLeafDark, 17f, Offset(tx - 11f + sway * 0.5f, topY + 6f))
+      drawCircle(pal.treeLeafDark, 16f, Offset(tx + 11f + sway * 0.5f, topY + 7f))
+      drawCircle(pal.treeLeafDark, 20f, Offset(tx + sway * 0.6f, topY - 4f))
+
+      drawCircle(pal.treeLeafLight.copy(alpha = 0.85f), 11f, Offset(tx - 8f + sway * 0.7f, topY + 2f))
+      drawCircle(pal.treeLeafLight.copy(alpha = 0.85f), 10f, Offset(tx + 9f + sway * 0.7f, topY + 3f))
+      drawCircle(pal.treeLeafLight.copy(alpha = 0.92f), 13f, Offset(tx + sway * 0.8f, topY - 7f))
+
+      // Hanging glowing blossoms / fireflies / autumn vines
+      if (tree.variant != 1) {
+        drawLine(
+          pal.treeLeafLight.copy(alpha = 0.65f),
+          Offset(tx - 13f + sway * 0.5f, topY + 14f),
+          Offset(tx - 14f + sway, topY + 26f),
+          strokeWidth = 1.4f,
+        )
+        drawLine(
+          pal.treeLeafLight.copy(alpha = 0.65f),
+          Offset(tx + 12f + sway * 0.5f, topY + 14f),
+          Offset(tx + 11f + sway, topY + 24f),
+          strokeWidth = 1.4f,
+        )
+      }
+    }
+  }
 }
 
 private fun DrawScope.drawTiles(engine: GameEngine, pal: SeasonPalette, cx: Float, cy: Float) {
@@ -235,9 +354,7 @@ private fun DrawScope.drawTiles(engine: GameEngine, pal: SeasonPalette, cx: Floa
           )
           drawRect(pal.groundHighlight.copy(alpha = 0.8f), Offset(sx + 1f, sy), Size(tile - 2f, 1.8f))
         }
-        '^' -> {
-          drawSpikes(sx, sy, tile, pal.stoneLight, pal.groundHighlight)
-        }
+        '^' -> drawSpikes(sx, sy, tile, pal.stoneLight, pal.groundHighlight)
         'H' -> {
           val alpha = if (hasThorn) 0.95f else 0.25f + 0.12f * sin(engine.time * 5f)
           drawSpikes(sx, sy, tile, Color(0xFFFF6EB0).copy(alpha = alpha), Color.White.copy(alpha = alpha))
@@ -383,7 +500,6 @@ private fun DrawScope.drawSingleEnemy(e: EnemyState, x: Float, y: Float, flip: F
         drawCircle(bodyCol.copy(alpha = 0.3f), 11f, Offset(cx, cy))
         drawCircle(bodyCol, 6f, Offset(cx, cy))
         drawCircle(coreCol, 3f, Offset(cx + 1.5f, cy - 0.5f))
-        // Fluttering spectral wings
         val wy = sin(time * 16f + e.x) * 3f
         drawLine(bodyCol, Offset(cx - 4f, cy), Offset(cx - 10f, cy - 4f + wy), strokeWidth = 2f)
         drawLine(bodyCol, Offset(cx + 4f, cy), Offset(cx + 10f, cy - 4f + wy), strokeWidth = 2f)
@@ -407,9 +523,6 @@ private fun DrawScope.drawSingleEnemy(e: EnemyState, x: Float, y: Float, flip: F
   }
 }
 
-/**
- * Draws an articulated, animated Dragon Boss that opens its jaws and breathes blazing fire from its mouth!
- */
 private fun DrawScope.drawDragonBoss(b: DragonBossState, time: Float, cx: Float, cy: Float) {
   val sx = b.x - cx
   val sy = b.y - cy
@@ -417,7 +530,6 @@ private fun DrawScope.drawDragonBoss(b: DragonBossState, time: Float, cx: Float,
   val centerY = sy + b.h / 2f
   val t = b.type
 
-  // 1. Render blazing fire-breath particles streaming from the dragon's mouth
   for (f in b.breathFlames) {
     val fx = f.x - cx
     val fy = f.y - cy
@@ -437,7 +549,6 @@ private fun DrawScope.drawDragonBoss(b: DragonBossState, time: Float, cx: Float,
     )
   }
 
-  // 2. Render Elemental Floor Pillars
   for (v in b.hazards) {
     val vx = v.x - cx
     val vy = v.y - cy
@@ -450,7 +561,6 @@ private fun DrawScope.drawDragonBoss(b: DragonBossState, time: Float, cx: Float,
     }
   }
 
-  // 3. Draw the Articulated Dragon Body (flipped by b.facing; base design faces RIGHT, so flip for -1)
   val flashAlpha = if (b.flash > 0f) 0.75f else 0f
   val scaleX = b.facing.toFloat()
 
@@ -460,14 +570,12 @@ private fun DrawScope.drawDragonBoss(b: DragonBossState, time: Float, cx: Float,
     val flap = sin(b.wingPhase) * 14f
     val breatheBob = sin(time * 3.5f) * 2f
 
-    // Boss Aura Glow
     drawCircle(
       brush = Brush.radialGradient(listOf(t.flameOuter.copy(alpha = 0.30f), Color.Transparent)),
       radius = 48f,
       center = Offset(centerX, centerY),
     )
 
-    // Back Wing
     val backWing = Path().apply {
       moveTo(centerX - 4f, centerY - 6f + breatheBob)
       lineTo(centerX - 24f, centerY - 30f - flap * 0.7f)
@@ -477,7 +585,6 @@ private fun DrawScope.drawDragonBoss(b: DragonBossState, time: Float, cx: Float,
     }
     drawPath(backWing, t.wingMembrane.copy(alpha = 0.85f))
 
-    // Undulating Serpentine Dragon Tail with Spade Tip
     val tailWag = sin(time * 5.2f) * 6f
     val tailPath = Path().apply {
       moveTo(centerX - 8f, centerY + 12f)
@@ -486,14 +593,11 @@ private fun DrawScope.drawDragonBoss(b: DragonBossState, time: Float, cx: Float,
     drawPath(tailPath, t.primaryColor, style = Stroke(width = 6f, cap = StrokeCap.Round))
     drawCircle(t.secondaryColor, 3.5f, Offset(centerX - 39f, centerY + 6f - tailWag))
 
-    // Scaled Dragon Torso & Armored Chest
     drawOval(t.primaryColor, Offset(centerX - 15f, centerY - 8f + breatheBob), Size(28f, 30f))
     drawOval(t.secondaryColor.copy(alpha = 0.8f), Offset(centerX - 5f, centerY - 4f + breatheBob), Size(16f, 22f))
-    // Glowing Elemental Heart Core
     drawCircle(t.flameOuter.copy(alpha = 0.75f), 5.5f, Offset(centerX + 4f, centerY + 4f + breatheBob))
     drawCircle(t.flameCore, 2.5f, Offset(centerX + 4f, centerY + 4f + breatheBob))
 
-    // Front Wing with Bone Spars
     val frontWing = Path().apply {
       moveTo(centerX - 6f, centerY - 4f + breatheBob)
       lineTo(centerX - 28f, centerY - 34f - flap)
@@ -505,12 +609,10 @@ private fun DrawScope.drawDragonBoss(b: DragonBossState, time: Float, cx: Float,
     drawPath(frontWing, t.wingMembrane)
     drawPath(frontWing, t.secondaryColor, style = Stroke(width = 1.6f))
 
-    // Dragon Neck + Articulated Head & Jaw
     val headX = centerX + 12f
     val headY = centerY - 14f + breatheBob
     drawLine(t.primaryColor, Offset(centerX + 2f, centerY - 2f), Offset(headX, headY + 4f), strokeWidth = 10f, cap = StrokeCap.Round)
 
-    // Horns sweeping back
     val hornPath = Path().apply {
       moveTo(headX - 3f, headY - 4f)
       lineTo(headX - 16f, headY - 16f)
@@ -519,7 +621,6 @@ private fun DrawScope.drawDragonBoss(b: DragonBossState, time: Float, cx: Float,
     }
     drawPath(hornPath, t.secondaryColor)
 
-    // Upper Jaw & Snout
     val upperJaw = Path().apply {
       moveTo(headX - 6f, headY - 6f)
       lineTo(headX + 18f, headY - 3f)
@@ -529,7 +630,6 @@ private fun DrawScope.drawDragonBoss(b: DragonBossState, time: Float, cx: Float,
     }
     drawPath(upperJaw, t.primaryColor)
 
-    // Lower Jaw — pivots open dramatically when roaring / breathing fire!
     val jawDrop = b.mouthOpen * 10f
     val lowerJaw = Path().apply {
       moveTo(headX - 4f, headY + 3f)
@@ -540,15 +640,12 @@ private fun DrawScope.drawDragonBoss(b: DragonBossState, time: Float, cx: Float,
     }
     drawPath(lowerJaw, t.primaryColor)
 
-    // Sharp White Dragon Fangs
     drawLine(Color.White, Offset(headX + 13f, headY + 2.5f), Offset(headX + 12f, headY + 5f), strokeWidth = 1.4f)
     drawLine(Color.White, Offset(headX + 8f, headY + 2.5f), Offset(headX + 7f, headY + 5f), strokeWidth = 1.4f)
 
-    // Fierce Glowing Dragon Eye
     drawCircle(t.flameCore, 2.2f, Offset(headX + 4f, headY - 2.5f))
     drawCircle(t.flameOuter, 3.8f, Offset(headX + 4f, headY - 2.5f), style = Stroke(width = 1f))
 
-    // Blazing Throat Glow inside Open Mouth when charging or breathing fire!
     if (b.mouthOpen > 0.15f) {
       val mouthCenter = Offset(headX + 14f, headY + 3f + jawDrop * 0.45f)
       val glowR = 8f + b.mouthOpen * 10f
@@ -572,7 +669,6 @@ private fun DrawScope.drawDragonBoss(b: DragonBossState, time: Float, cx: Float,
 private fun DrawScope.drawPlayer(engine: GameEngine, cx: Float, cy: Float) {
   val p = engine.player
 
-  // Dash Afterimages
   for (a in p.afterimages) {
     drawWitchBody(a.x - cx, a.y - cy, a.facing, a.life * 2.2f, 0f)
   }
@@ -600,7 +696,6 @@ private fun DrawScope.drawWitchBody(x: Float, y: Float, facing: Int, alpha: Floa
   withTransform({
     scale(facing.toFloat(), 1f, pivot = Offset(centerX, y + 10f))
   }) {
-    // Flowing Crimson Witch Cloak
     val cloak = Path().apply {
       moveTo(x + 3f, y + 8f)
       lineTo(x - 3f - abs(stride) * 0.5f, y + 18f)
@@ -609,16 +704,13 @@ private fun DrawScope.drawWitchBody(x: Float, y: Float, facing: Int, alpha: Floa
     }
     drawPath(cloak, Color(0xFFA31C42).copy(alpha = alpha))
 
-    // Tunic & Boots
     drawRoundRect(Color(0xFF261A33).copy(alpha = alpha), Offset(x + 2f, y + 9f), Size(8f, 7f), CornerRadius(2f, 2f))
     drawRect(Color(0xFF1F1421).copy(alpha = alpha), Offset(x + 2.5f + stride, y + 16f), Size(3f, 4f))
     drawRect(Color(0xFF1F1421).copy(alpha = alpha), Offset(x + 6.5f - stride, y + 16f), Size(3f, 4f))
 
-    // Face & Glowing Eyes
     drawRoundRect(Color(0xFFD4B29F).copy(alpha = alpha), Offset(x + 3f, y + 4f), Size(6f, 5f), CornerRadius(2f, 2f))
     drawCircle(Color(0xFFFFE066).copy(alpha = alpha), 1.1f, Offset(x + 7.5f, y + 6.5f))
 
-    // Pointed Crimson Witch Hat
     val hat = Path().apply {
       moveTo(x - 1f, y + 4.5f)
       lineTo(x + 5.5f, y - 4f)
@@ -631,18 +723,68 @@ private fun DrawScope.drawWitchBody(x: Float, y: Float, facing: Int, alpha: Floa
 }
 
 private fun DrawScope.drawCompanions(engine: GameEngine, cx: Float, cy: Float) {
-  for (c in engine.getActiveCompanions()) {
+  for ((idx, c) in engine.getActiveCompanions().withIndex()) {
     val def = GameData.COMPANION_DEFS.first { it.id == c.id }
     val x = c.x - cx
     val y = c.y - cy
-    drawCircle(
-      brush = Brush.radialGradient(listOf(def.glow.copy(alpha = 0.45f), Color.Transparent)),
-      radius = 15f,
-      center = Offset(x, y),
-    )
-    drawCircle(def.color, 6f, Offset(x, y))
-    drawCircle(def.glow, 3f, Offset(x, y - 1f))
-    drawCircle(Color.White, 1.3f, Offset(x + 2f, y - 1.5f))
+    val facing = engine.player.facing.toFloat()
+    val tailWag = sin(engine.time * 7f + idx * 2f) * 3.5f
+
+    withTransform({
+      scale(facing, 1f, pivot = Offset(x, y))
+    }) {
+      drawCircle(
+        brush = Brush.radialGradient(listOf(def.glow.copy(alpha = 0.42f), Color.Transparent)),
+        radius = 16f,
+        center = Offset(x, y),
+      )
+
+      val tailPath = Path().apply {
+        moveTo(x - 4f, y + 3f)
+        quadraticTo(x - 10f, y - 1f + tailWag, x - 9f, y - 6f + tailWag)
+      }
+      drawPath(tailPath, def.color, style = Stroke(width = 2.4f, cap = StrokeCap.Round))
+      drawCircle(def.glow, 1.8f, Offset(x - 9f, y - 6f + tailWag))
+
+      drawOval(def.color, Offset(x - 5.5f, y - 1f), Size(11f, 8f))
+      drawCircle(def.glow.copy(alpha = 0.7f), 2.5f, Offset(x + 1f, y + 3.5f))
+
+      val leftEar = Path().apply {
+        moveTo(x - 5f, y - 3f)
+        lineTo(x - 6f, y - 10f)
+        lineTo(x - 1f, y - 6f)
+        close()
+      }
+      val rightEar = Path().apply {
+        moveTo(x + 1f, y - 6f)
+        lineTo(x + 6f, y - 10f)
+        lineTo(x + 5f, y - 3f)
+        close()
+      }
+      drawPath(leftEar, def.color)
+      drawPath(rightEar, def.color)
+      drawCircle(def.glow, 1.3f, Offset(x - 4.2f, y - 6.8f))
+      drawCircle(def.glow, 1.3f, Offset(x + 4.2f, y - 6.8f))
+
+      drawCircle(def.color, 6f, Offset(x, y - 3f))
+
+      drawLine(Color(0xFFFFD166), Offset(x - 3.5f, y + 1.5f), Offset(x + 3.5f, y + 1.5f), strokeWidth = 1.6f)
+      drawCircle(Color.White, 1.4f, Offset(x + 1.5f, y + 2.2f))
+
+      val eyeColor = when (c.id) {
+        "thorn" -> Color(0xFF94FF66)
+        "cinder" -> Color(0xFFFFF59D)
+        else -> Color(0xFFFFE66D)
+      }
+      drawCircle(eyeColor, 1.3f, Offset(x - 1.5f, y - 3.5f))
+      drawCircle(eyeColor, 1.3f, Offset(x + 2.5f, y - 3.5f))
+      drawCircle(Color(0xFFFFA8C8), 0.9f, Offset(x + 0.8f, y - 1.8f))
+
+      drawLine(Color.White.copy(alpha = 0.75f), Offset(x - 3f, y - 2f), Offset(x - 7.5f, y - 2.6f), strokeWidth = 0.7f)
+      drawLine(Color.White.copy(alpha = 0.75f), Offset(x - 3f, y - 1f), Offset(x - 7.5f, y - 0.6f), strokeWidth = 0.7f)
+      drawLine(Color.White.copy(alpha = 0.75f), Offset(x + 4f, y - 2f), Offset(x + 8.5f, y - 2.6f), strokeWidth = 0.7f)
+      drawLine(Color.White.copy(alpha = 0.75f), Offset(x + 4f, y - 1f), Offset(x + 8.5f, y - 0.6f), strokeWidth = 0.7f)
+    }
   }
 }
 
@@ -651,12 +793,30 @@ private fun DrawScope.drawProjectilesAndParticles(engine: GameEngine, cx: Float,
     val px = p.x - cx
     val py = p.y - cy
     drawCircle(
-      brush = Brush.radialGradient(listOf(p.color.copy(alpha = 0.7f), Color.Transparent)),
-      radius = p.radius * 2.4f,
+      brush = Brush.radialGradient(listOf(p.color.copy(alpha = 0.72f), Color.Transparent)),
+      radius = p.radius * 2.5f,
       center = Offset(px, py),
     )
-    drawCircle(p.color, p.radius, Offset(px, py))
-    drawCircle(p.coreColor, p.radius * 0.5f, Offset(px, py))
+    if (p.kind == "scythe") {
+      // Spinning Crescent Celestial Moon-Blade
+      withTransform({
+        rotate(engine.time * 720f, pivot = Offset(px, py))
+      }) {
+        drawArc(
+          color = p.color,
+          startAngle = -55f,
+          sweepAngle = 210f,
+          useCenter = false,
+          topLeft = Offset(px - p.radius, py - p.radius),
+          size = Size(p.radius * 2f, p.radius * 2f),
+          style = Stroke(width = 2.6f, cap = StrokeCap.Round),
+        )
+        drawCircle(Color.White, 1.5f, Offset(px, py))
+      }
+    } else {
+      drawCircle(p.color, p.radius, Offset(px, py))
+      drawCircle(p.coreColor, p.radius * 0.5f, Offset(px, py))
+    }
   }
 
   for (pt in engine.particles) {
@@ -670,10 +830,11 @@ private fun DrawScope.drawProjectilesAndParticles(engine: GameEngine, cx: Float,
 }
 
 private fun DrawScope.drawDynamicLighting(engine: GameEngine, pal: SeasonPalette, cx: Float, cy: Float) {
+  if (engine.isDayMode) return // Full daylight clarity!
+
   val hasHollow = engine.getActiveCompanions().any { it.id == "hollow" }
   val dark = (engine.levelDarkness - if (hasHollow) 0.16f else 0f).coerceAtLeast(0.08f)
 
-  // Subtle gothic vignette around player lantern radius
   val px = engine.player.x + 6f - cx
   val py = engine.player.y + 10f - cy
   val lightR = if (hasHollow) 190f else 115f
@@ -699,4 +860,113 @@ private fun DrawScope.drawAmbientMotes(engine: GameEngine, pal: SeasonPalette) {
       center = Offset(m.x, m.y),
     )
   }
+}
+
+/**
+ * Renders the dramatic Cinematic Fatality Cutscene on the Dragon Boss's final blow!
+ */
+private fun DrawScope.drawFatalityCutscene(engine: GameEngine, cx: Float, cy: Float) {
+  val w = GameData.VIRTUAL_W
+  val h = GameData.VIRTUAL_H
+  val t = engine.fatalityTimer
+  val boss = engine.boss
+  val bx = (boss?.x ?: engine.player.x) + (boss?.w ?: 20f) / 2f - cx
+  val by = (boss?.y ?: engine.player.y) + (boss?.h ?: 20f) / 2f - cy
+  val px = engine.player.x + 6f - cx
+  val py = engine.player.y + 10f - cy
+  val accent = engine.redeemBossType.flameOuter
+
+  // Darken backdrop dramatically for cinema impact
+  drawRect(Color.Black.copy(alpha = 0.52f), Offset.Zero, Size(w, h))
+
+  // Phase 1 (0..1.15s): Witch charges colossal arcane execution circle
+  if (t < 1.15f) {
+    val chargeFrac = (t / 1.15f).coerceIn(0f, 1f)
+    val r = 16f + chargeFrac * 32f
+    drawCircle(
+      brush = Brush.radialGradient(listOf(Color.White, accent.copy(alpha = 0.7f), Color.Transparent)),
+      radius = r,
+      center = Offset(px, py),
+    )
+    drawCircle(Color.White, r * 0.65f, Offset(px, py), style = Stroke(width = 2f))
+    // Locking target sigil over Dragon Boss
+    drawCircle(accent, 42f - chargeFrac * 18f, Offset(bx, by), style = Stroke(width = 2.2f))
+    drawLine(accent, Offset(bx - 36f, by), Offset(bx + 36f, by), strokeWidth = 1.6f)
+    drawLine(accent, Offset(bx, by - 36f), Offset(bx, by + 36f), strokeWidth = 1.6f)
+  }
+
+  // Phase 2 (1.15..2.3s): Signature Dragon Finisher Strike!
+  if (t in 1.15f..2.35f) {
+    val strikeT = ((t - 1.15f) / 1.2f).coerceIn(0f, 1f)
+    val flashAlpha = (1f - strikeT * 2.5f).coerceIn(0f, 0.85f)
+    if (flashAlpha > 0f) {
+      drawRect(Color.White.copy(alpha = flashAlpha), Offset.Zero, Size(w, h))
+    }
+
+    // Colossal energy beam from Witch through Dragon Boss + shockwave rings
+    drawLine(
+      brush = Brush.linearGradient(listOf(Color.White, accent)),
+      start = Offset(px, py),
+      end = Offset(bx + (bx - px) * 0.8f, by + (by - py) * 0.8f),
+      strokeWidth = (18f * (1f - strikeT * 0.65f)).coerceAtLeast(3f),
+      cap = StrokeCap.Round,
+    )
+
+    when (engine.redeemBossType) {
+      DragonBossType.THORN_WYRM -> {
+        // Giant Crimson Thorn Lances impaling across the dragon
+        for (i in -2..2) {
+          drawLine(
+            color = accent,
+            start = Offset(bx + i * 28f - 45f, h),
+            end = Offset(bx + i * 16f + 45f, 0f),
+            strokeWidth = 6f * (1f - strikeT * 0.6f),
+          )
+        }
+      }
+      DragonBossType.IGNIS_DRAKE -> {
+        // Colossal Solar Crescent Cleave Slash
+        drawArc(
+          color = Color(0xFFFFD166),
+          startAngle = -50f,
+          sweepAngle = 150f,
+          useCenter = false,
+          topLeft = Offset(bx - 70f, by - 70f),
+          size = Size(140f, 140f),
+          style = Stroke(width = 10f * (1f - strikeT * 0.5f), cap = StrokeCap.Round),
+        )
+      }
+      DragonBossType.HOLLOW_WYVERN -> {
+        // Spectral Soul Chains & Moonlight Cross-Slash
+        drawLine(Color(0xFF63F2DE), Offset(bx - 75f, by - 75f), Offset(bx + 75f, by + 75f), strokeWidth = 7f)
+        drawLine(Color(0xFF63F2DE), Offset(bx + 75f, by - 75f), Offset(bx - 75f, by + 75f), strokeWidth = 7f)
+      }
+      DragonBossType.FROST_ELDER_DRAGON -> {
+        // Unified Prism Starlight Nova
+        for (k in 0 until 6) {
+          val a = (k * 60f + strikeT * 90f) * (PI.toFloat() / 180f)
+          drawLine(
+            color = if (k % 2 == 0) Color(0xFF70F0FF) else Color(0xFFFF6EB0),
+            start = Offset(bx, by),
+            end = Offset(bx + cos(a) * 140f, by + sin(a) * 140f),
+            strokeWidth = 6f,
+          )
+        }
+      }
+    }
+
+    // Expanding Shockwave Ring
+    val ringR = 16f + strikeT * 140f
+    drawCircle(
+      color = accent.copy(alpha = (1f - strikeT).coerceIn(0f, 1f)),
+      radius = ringR,
+      center = Offset(bx, by),
+      style = Stroke(width = 5f),
+    )
+  }
+
+  // Cinema Letterbox Bars (slide in smoothly at top & bottom)
+  val barH = 34f * (t / 0.35f).coerceIn(0f, 1f)
+  drawRect(Color.Black, Offset(0f, 0f), Size(w, barH))
+  drawRect(Color.Black, Offset(0f, h - barH), Size(w, barH))
 }

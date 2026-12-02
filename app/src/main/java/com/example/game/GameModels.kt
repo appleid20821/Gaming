@@ -8,6 +8,7 @@ enum class GameScreen {
   PLAYING,
   PAUSED,
   GAMEOVER,
+  FATALITY,
   REDEEM,
   VICTORY,
 }
@@ -28,6 +29,13 @@ enum class PickupType {
   ELIXIR,
   SHROOM,
 }
+
+data class TreeDecor(
+  val x: Float,
+  val y: Float,
+  val height: Float,
+  val variant: Int,
+)
 
 data class Afterimage(
   val x: Float,
@@ -126,10 +134,9 @@ class DragonBossState(
   var wingPhase = 0f
 
   // Dedicated mouth-opening & fire-breathing animation state
-  var mouthOpen = 0f         // 0f closed .. 1f wide open roaring
-  var telegraphTimer = 0f    // charging ember glow inside jaws before fire shoots out
-  var breathTimer = 0f       // duration of active continuous fire stream from mouth
-  var breathCooldown = 0f
+  var mouthOpen = 0f
+  var telegraphTimer = 0f
+  var breathTimer = 0f
   var breathTargetAngle = 3.14159f
   var fireEmitAccum = 0f
 
@@ -152,6 +159,7 @@ data class Projectile(
   val color: Color,
   val coreColor: Color = Color.White,
   val homing: Boolean = false,
+  val explosive: Boolean = false,
   val radius: Float = 3.5f,
 )
 
@@ -209,6 +217,9 @@ data class HudSnapshot(
   val stageTitle: String = "Weeping Courtyard",
   val seasonId: Int = 1,
   val seasonName: String = "Cursed Spring",
+  val isDayMode: Boolean = false,
+  val currentWeapon: WitchWeapon = WitchWeapon.WITCH_BOLT,
+  val unlockedWeaponCount: Int = 1,
   val hp: Int = 5,
   val maxHp: Int = 5,
   val mana: Float = 100f,
@@ -228,6 +239,7 @@ data class HudSnapshot(
   val bannerText: String = "",
   val bannerVisible: Boolean = false,
   val redeemBoss: DragonBossType = DragonBossType.THORN_WYRM,
+  val fatalityTimer: Float = 0f,
   val selectSeasonIdx: Int = 0,
   val selectStageIdx: Int = 0,
 )

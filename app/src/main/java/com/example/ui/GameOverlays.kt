@@ -55,6 +55,8 @@ fun GameOverlays(
   onToggleAllCompanions: () -> Unit,
   onToggleMusicMute: () -> Unit,
   onToggleSfxMute: () -> Unit,
+  onToggleDayNight: () -> Unit,
+  onSkipFatality: () -> Unit,
   onContinueRedeem: () -> Unit,
 ) {
   when (hud.screen) {
@@ -78,6 +80,7 @@ fun GameOverlays(
       onToggleAllCompanions = onToggleAllCompanions,
       onToggleMusicMute = onToggleMusicMute,
       onToggleSfxMute = onToggleSfxMute,
+      onToggleDayNight = onToggleDayNight,
     )
     GameScreen.GAMEOVER -> CenterDialogCard(
       title = "CONSUMED BY THE CURSE",
@@ -90,6 +93,10 @@ fun GameOverlays(
       onPrimary = onRestart,
       secondaryLabel = "TITLE SCREEN",
       onSecondary = onReturnTitle,
+    )
+    GameScreen.FATALITY -> FatalityCutsceneOverlay(
+      hud = hud,
+      onSkip = onSkipFatality,
     )
     GameScreen.REDEEM -> CenterDialogCard(
       title = "DRAGON CURSE BROKEN!",
@@ -143,6 +150,67 @@ fun GameOverlays(
 }
 
 @Composable
+private fun FatalityCutsceneOverlay(
+  hud: HudSnapshot,
+  onSkip: () -> Unit,
+) {
+  val t = hud.fatalityTimer
+  val boss = hud.redeemBoss
+
+  Box(
+    modifier = Modifier
+      .fillMaxSize()
+      .clickable(enabled = t > 1.8f) { onSkip() }
+      .padding(horizontal = 24.dp, vertical = 32.dp),
+  ) {
+    if (t < 1.15f) {
+      Text(
+        text = "FINISH THE DRAGON!",
+        style = MaterialTheme.typography.displayLarge,
+        fontSize = 26.sp,
+        color = GoldAccent,
+        textAlign = TextAlign.Center,
+        modifier = Modifier
+          .align(Alignment.TopCenter)
+          .padding(top = 36.dp),
+      )
+    } else {
+      Column(
+        modifier = Modifier
+          .align(Alignment.TopCenter)
+          .padding(top = 26.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+      ) {
+        Text(
+          text = "FATALITY!",
+          style = MaterialTheme.typography.displayLarge,
+          fontSize = 36.sp,
+          color = boss.flameOuter,
+          textAlign = TextAlign.Center,
+        )
+        Text(
+          text = boss.fatalityTitle,
+          style = MaterialTheme.typography.titleMedium,
+          color = Color.White,
+          textAlign = TextAlign.Center,
+        )
+      }
+    }
+
+    if (t > 1.8f) {
+      Text(
+        text = "TAP TO CONTINUE",
+        style = MaterialTheme.typography.labelMedium,
+        color = Color(0xFFFFE0F0),
+        modifier = Modifier
+          .align(Alignment.BottomCenter)
+          .padding(bottom = 14.dp),
+      )
+    }
+  }
+}
+
+@Composable
 private fun TitleOverlay(
   onStartGame: () -> Unit,
   onOpenStageSelect: () -> Unit,
@@ -181,7 +249,7 @@ private fun TitleOverlay(
         )
         Spacer(Modifier.height(4.dp))
         Text(
-          text = "4 SEASONS  •  16 STAGES  •  FIRE-BREATHING DRAGONS",
+          text = "4 SEASONS  •  16 STAGES  •  DRAGON FATALITIES",
           style = MaterialTheme.typography.labelMedium,
           color = Color(0xFFF3CFE3),
           textAlign = TextAlign.Center,
@@ -218,9 +286,9 @@ private fun TitleOverlay(
             .testTag("title_unlock_companions_button"),
         ) {
           Text(
-            text = if (debugUnlocked) "COMPANIONS: ALL 3 UNLOCKED" else "UNLOCK ALL 3 COMPANIONS",
+            text = if (debugUnlocked) "KITTIES & WEAPONS: UNLOCKED" else "UNLOCK ALL KITTIES & WEAPONS",
             color = if (debugUnlocked) GoldAccent else Color(0xFFD7B8D9),
-            fontSize = 12.sp,
+            fontSize = 11.sp,
           )
         }
       }
@@ -339,6 +407,7 @@ private fun PauseOverlay(
   onToggleAllCompanions: () -> Unit,
   onToggleMusicMute: () -> Unit,
   onToggleSfxMute: () -> Unit,
+  onToggleDayNight: () -> Unit,
 ) {
   Box(
     modifier = Modifier
@@ -385,24 +454,29 @@ private fun PauseOverlay(
         ) { Text("STAGE SELECT", color = Color(0xFFFFE3F2)) }
         Row(
           modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
           OutlinedButton(
             onClick = onToggleMusicMute,
             modifier = Modifier.weight(1f).minimumInteractiveComponentSize(),
-          ) { Text(if (musicMuted) "Music: OFF" else "Music: ON", color = Color(0xFFFFB5D6), fontSize = 11.sp) }
+          ) { Text(if (musicMuted) "Music: OFF" else "Music: ON", color = Color(0xFFFFB5D6), fontSize = 10.sp) }
           OutlinedButton(
             onClick = onToggleSfxMute,
             modifier = Modifier.weight(1f).minimumInteractiveComponentSize(),
-          ) { Text(if (sfxMuted) "SFX: OFF" else "SFX: ON", color = Color(0xFFA8FFF0), fontSize = 11.sp) }
+          ) { Text(if (sfxMuted) "SFX: OFF" else "SFX: ON", color = Color(0xFFA8FFF0), fontSize = 10.sp) }
+          OutlinedButton(
+            onClick = onToggleDayNight,
+            modifier = Modifier.weight(1f).minimumInteractiveComponentSize(),
+          ) { Text(if (hud.isDayMode) "DAY" else "NIGHT", color = GoldAccent, fontSize = 10.sp) }
         }
         OutlinedButton(
           onClick = onToggleAllCompanions,
           modifier = Modifier.fillMaxWidth().minimumInteractiveComponentSize(),
         ) {
           Text(
-            text = "COMPANIONS (${hud.activeCompanions.size}/3)",
+            text = "KITTIES (${hud.activeCompanions.size}/3) & WEAPONS (${hud.unlockedWeaponCount}/4)",
             color = GoldAccent,
+            fontSize = 11.sp,
           )
         }
       }

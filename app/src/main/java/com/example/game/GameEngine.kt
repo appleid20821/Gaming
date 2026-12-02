@@ -20,10 +20,17 @@ class GameEngine(
   private val sound: SoundEngine,
   private val onHaptic: (Int) -> Unit,
 ) {
-  // Input State (Virtual Gamepad + Keyboard)
-  var moveLeft = false
-  var moveRight = false
-  var moveDown = false
+  // Input State (Virtual Gamepad + Keyboard kept separate so neither clobbers the other)
+  var touchLeft = false
+  var touchRight = false
+  var touchDown = false
+  var keyLeft = false
+  var keyRight = false
+  var keyDown = false
+
+  val moveLeft: Boolean get() = touchLeft || keyLeft
+  val moveRight: Boolean get() = touchRight || keyRight
+  val moveDown: Boolean get() = touchDown || keyDown
   var jumpHeld = false
 
   private var jumpJustPressed = false
@@ -38,6 +45,8 @@ class GameEngine(
     private set
   var seasonIdx = 0
     private set
+  var isDayMode = false
+    private set
   var score = 0
     private set
   var souls = 0
@@ -51,6 +60,11 @@ class GameEngine(
   var time = 0f
     private set
 
+  // Fatality Cutscene & Redeem State
+  var fatalityTimer = 0f
+    private set
+  var fatalityStrikeTriggered = false
+    private set
   var redeemTimer = 0f
     private set
   var redeemPhase = 0
@@ -71,6 +85,10 @@ class GameEngine(
     "cinder" to false,
     "hollow" to false,
   )
+  val unlockedWeapons = mutableSetOf(WitchWeapon.WITCH_BOLT)
+  var currentWeapon = WitchWeapon.WITCH_BOLT
+    private set
+
   var debugAllCompanions = false
     private set
   var selectedCompIdx = 0
@@ -102,6 +120,7 @@ class GameEngine(
     CompanionState("hollow", 10f, 140f),
   )
 
+  val trees = mutableListOf<TreeDecor>()
   val enemies = mutableListOf<EnemyState>()
   val pickups = mutableListOf<Pickup>()
   val projectiles = mutableListOf<Projectile>()
@@ -160,6 +179,25 @@ class GameEngine(
     assistJustPressed = true
   }
 
+  fun toggleDayNight() {
+    isDayMode = !isDayMode
+    sound.playPickup()
+    onHaptic(10)
+    showBanner(if (isDayMode) "DAYLIGHT MODE" else "MOONLIGHT NIGHT MODE", 1.6f)
+    emitHud()
+  }
+
+  fun switchWeapon() {
+    if (unlockedWeapons.size <= 1) return
+    val sorted = unlockedWeapons.sortedBy { it.tier }
+    val idx = sorted.indexOf(currentWeapon)
+    currentWeapon = sorted[(idx + 1) % sorted.size]
+    addFloatText(player.x, player.y - 16f, currentWeapon.weaponName, currentWeapon.color)
+    sound.playPickup()
+    onHaptic(10)
+    emitHud()
+  }
+
   fun openStageSelect() {
     screen = GameScreen.SELECT
     emitHud()
@@ -199,10 +237,15 @@ class GameEngine(
     unlockedCompanions["hollow"] = debugAllCompanions
     player.shieldActive = debugAllCompanions
     if (debugAllCompanions) {
+      unlockedWeapons.addAll(WitchWeapon.entries)
+      currentWeapon = WitchWeapon.CELESTIAL_SCYTHE
       sound.playRedeem()
-      showBanner("ALL 3 BOSS COMPANIONS UNLOCKED!", 2.5f)
+      showBanner("ALL 3 KITTIES & 4 WEAPONS UNLOCKED!", 2.5f)
     } else {
-      showBanner("COMPANION DEBUG RESET", 2.0f)
+      unlockedWeapons.clear()
+      unlockedWeapons.add(WitchWeapon.WITCH_BOLT)
+      currentWeapon = WitchWeapon.WITCH_BOLT
+      showBanner("KITTIES & WEAPONS RESET", 2.0f)
     }
     onHaptic(16)
     emitHud()
@@ -223,6 +266,12 @@ class GameEngine(
     selectStageIdx = stIdx.coerceIn(0, 3)
     val code = GameData.SEASONS[selectSeasonIdx].stages[selectStageIdx].code
     loadStage(code, keepStats = false)
+  }
+
+  fun skipOrContinueFatality() {
+    if (screen == GameScreen.FATALITY && fatalityTimer > 1.8f) {
+      finishFatality()
+    }
   }
 
   fun continueAfterRedeem() {
@@ -253,7 +302,7 @@ class GameEngine(
     size: Float = 2f,
     gravity: Float = 120f,
   ) {
-    if (particles.size > 420) particles.removeAt(0)
+    if (particles.size > 460) particles.removeAt(0)
     particles.add(Particle(x, y, vx, vy, color, life, life, size, gravity))
   }
 
@@ -284,6 +333,7 @@ class GameEngine(
     levelW = data.rows[0].length
     grid = Array(levelH) { y -> data.rows[y].toCharArray() }
 
+    trees.clear()
     enemies.clear()
     pickups.clear()
     projectiles.clear()
@@ -362,6 +412,36 @@ class GameEngine(
             boss = DragonBossState(bType, wx - 36f, wy - 56f)
             grid[y][x] = '.'
           }
+        }
+      }
+    }
+
+    // Place scenic seasonal trees on solid flat ground stretches
+    var lastTreeX = -10
+    for (x in 5 until levelW - 5) {
+      if (x - lastTreeX < 9) continue
+      // Find surface ground tile '#' with open sky above it
+      for (y in 4 until levelH - 1) {
+        if (grid[y][x] == '#' &&
+          grid[y - 1][x] == '.' &&
+          grid[y - 2][x] == '.' &&
+          grid[y - 3][x] == '.'
+        ) {
+          val wx = x * tile + 8f
+          val nearPortal = exitPortal?.let { abs(it.x - wx) < 32f } == true
+          val nearSpawn = abs(spawnX - wx) < 28f
+          if (!nearPortal && !nearSpawn) {
+            trees.add(
+              TreeDecor(
+                x = wx,
+                y = y * tile,
+                height = 44f + ((x * 13) % 24),
+                variant = x % 3,
+              ),
+            )
+            lastTreeX = x
+          }
+          break
         }
       }
     }
@@ -483,7 +563,7 @@ class GameEngine(
   private fun triggerCompanionAssist() {
     val active = getActiveCompanions()
     if (active.isEmpty()) {
-      addFloatText(player.x, player.y - 10f, "No Companion!", Color.LightGray)
+      addFloatText(player.x, player.y - 10f, "No Kitty!", Color.LightGray)
       return
     }
     val comp = active[selectedCompIdx % active.size]
@@ -565,26 +645,39 @@ class GameEngine(
       shake = 9f
     }
     if (b.hp <= 0) {
+      // Trigger dramatic FATALITY Cutscene on the final blow!
       b.defeated = true
-      projectiles.removeAll { !it.fromPlayer }
+      projectiles.clear()
       b.hazards.clear()
       b.breathFlames.clear()
+      b.mouthOpen = 1f
       score += 2500
-      sound.playRedeem()
+      redeemBossType = b.type
+      fatalityTimer = 0f
+      fatalityStrikeTriggered = false
+      screen = GameScreen.FATALITY
+      sound.playDragonRoar()
       onHaptic(40)
-      spawnBurst(b.x + b.w / 2f, b.y + b.h / 2f, Color.White, 48, 160f)
-
-      if (b.type == DragonBossType.FROST_ELDER_DRAGON) {
-        screen = GameScreen.VICTORY
-        sound.setMusicMode(MusicMode.VICTORY)
-      } else {
-        redeemBossType = b.type
-        screen = GameScreen.REDEEM
-        redeemTimer = 0f
-        redeemPhase = 0
-      }
       emitHud()
     }
+  }
+
+  private fun finishFatality() {
+    val type = redeemBossType
+    type.rewardWeapon?.let { w ->
+      unlockedWeapons.add(w)
+      currentWeapon = w
+    }
+    if (type == DragonBossType.FROST_ELDER_DRAGON) {
+      screen = GameScreen.VICTORY
+      sound.setMusicMode(MusicMode.VICTORY)
+    } else {
+      screen = GameScreen.REDEEM
+      redeemTimer = 0f
+      redeemPhase = 0
+      sound.playRedeem()
+    }
+    emitHud()
   }
 
   // --- Main Simulation Tick ---
@@ -600,9 +693,53 @@ class GameEngine(
       return
     }
 
+    if (screen == GameScreen.FATALITY) {
+      fatalityTimer += dt
+      val b = boss
+      if (b != null) {
+        // Dramatic slow-motion lock onto the Dragon Boss
+        val targetCamX = ((b.x + b.w / 2f + player.x) * 0.5f - GameData.VIRTUAL_W * 0.5f)
+          .coerceIn(0f, maxOf(0f, levelW * GameData.TILE - GameData.VIRTUAL_W))
+        cameraX += (targetCamX - cameraX) * min(1f, dt * 4f)
+        b.flash = if (fatalityTimer in 1.15f..1.55f) 0.1f else 0f
+      }
+      if (fatalityTimer >= 1.15f && !fatalityStrikeTriggered) {
+        fatalityStrikeTriggered = true
+        sound.playFatalityStrike()
+        onHaptic(55)
+        shake = 15f
+        val bx = (b?.x ?: player.x) + (b?.w ?: 20f) / 2f
+        val by = (b?.y ?: player.y) + (b?.h ?: 20f) / 2f
+        spawnBurst(bx, by, redeemBossType.flameOuter, 55, 190f)
+        spawnBurst(bx, by, Color.White, 32, 130f)
+      }
+      val pIt = particles.iterator()
+      while (pIt.hasNext()) {
+        val pt = pIt.next()
+        pt.life -= dt
+        if (pt.life <= 0f) pIt.remove()
+        else {
+          pt.vy += pt.gravity * dt
+          pt.x += pt.vx * dt
+          pt.y += pt.vy * dt
+        }
+      }
+      if (fatalityTimer >= 3.4f) {
+        finishFatality()
+      } else {
+        hudSyncAccum += dt
+        if (hudSyncAccum >= 0.05f) {
+          hudSyncAccum = 0f
+          emitHud()
+        }
+      }
+      clearJustPressed()
+      return
+    }
+
     if (screen == GameScreen.REDEEM) {
       redeemTimer += dt
-      if (redeemTimer > 1.0f && redeemPhase == 0) {
+      if (redeemTimer > 0.85f && redeemPhase == 0) {
         redeemPhase = 1
         when (redeemBossType) {
           DragonBossType.THORN_WYRM -> unlockedCompanions["thorn"] = true
@@ -616,7 +753,7 @@ class GameEngine(
         spawnBurst(player.x + 6f, player.y, Color(0xFFFFD4E5), 26, 95f)
         emitHud()
       }
-      if (redeemTimer > 3.8f || (redeemTimer > 1.3f && jumpJustPressed)) {
+      if (redeemTimer > 3.8f || (redeemTimer > 1.2f && jumpJustPressed)) {
         advanceAfterStage()
       }
       clearJustPressed()
@@ -689,12 +826,64 @@ class GameEngine(
     }
   }
 
+  private fun fireCurrentWeapon() {
+    val sx = player.x + (if (player.facing > 0) 14f else -2f)
+    val sy = player.y + 8f
+    when (currentWeapon) {
+      WitchWeapon.WITCH_BOLT -> {
+        projectiles.add(
+          Projectile(
+            fromPlayer = true, kind = "bolt", x = sx, y = sy,
+            vx = player.facing * 245f, vy = 0f, dmg = 2, life = 1.1f,
+            color = currentWeapon.color, coreColor = currentWeapon.coreColor,
+          ),
+        )
+      }
+      WitchWeapon.THORN_TWIN_FANG -> {
+        for (vy in listOf(-32f, 32f)) {
+          projectiles.add(
+            Projectile(
+              fromPlayer = true, kind = "twin", x = sx, y = sy,
+              vx = player.facing * 265f, vy = vy, dmg = 2, life = 1.15f,
+              color = currentWeapon.color, coreColor = currentWeapon.coreColor,
+              radius = 3.8f,
+            ),
+          )
+        }
+      }
+      WitchWeapon.INFERNO_CANNON -> {
+        projectiles.add(
+          Projectile(
+            fromPlayer = true, kind = "inferno", x = sx, y = sy,
+            vx = player.facing * 225f, vy = 0f, dmg = 4, life = 1.3f,
+            color = currentWeapon.color, coreColor = currentWeapon.coreColor,
+            explosive = true, radius = 5.5f,
+          ),
+        )
+        shake = maxOf(shake, 2.5f)
+      }
+      WitchWeapon.CELESTIAL_SCYTHE -> {
+        for (vy in listOf(-55f, 0f, 55f)) {
+          projectiles.add(
+            Projectile(
+              fromPlayer = true, kind = "scythe", x = sx, y = sy,
+              vx = player.facing * 235f, vy = vy, dmg = 3, life = 1.45f,
+              color = currentWeapon.color, coreColor = currentWeapon.coreColor,
+              homing = true, radius = 4.6f,
+            ),
+          )
+        }
+      }
+    }
+    spawnBurst(player.x + 6f + player.facing * 8f, sy, currentWeapon.color, 6, 55f)
+  }
+
   private fun updatePlayer(dt: Float) {
     val tile = GameData.TILE
     if (player.invuln > 0f) player.invuln -= dt
     if (player.dashCooldown > 0f) player.dashCooldown -= dt
     if (player.castCooldown > 0f) player.castCooldown -= dt
-    player.mana = (player.mana + 2.8f * dt).coerceAtMost(player.maxMana)
+    player.mana = (player.mana + 3.2f * dt).coerceAtMost(player.maxMana)
 
     if (assistJustPressed) triggerCompanionAssist()
 
@@ -708,25 +897,12 @@ class GameEngine(
       spawnBurst(player.x + 6f, player.y + 10f, Color(0xFF802863), 10, 70f)
     }
 
-    if (boltJustPressed && player.castCooldown <= 0f && player.mana >= 12f) {
-      player.mana -= 12f
-      player.castCooldown = 0.24f
+    if (boltJustPressed && player.castCooldown <= 0f && player.mana >= currentWeapon.manaCost) {
+      player.mana -= currentWeapon.manaCost
+      player.castCooldown = currentWeapon.cooldown
       sound.playCast()
       onHaptic(8)
-      projectiles.add(
-        Projectile(
-          fromPlayer = true,
-          kind = "bolt",
-          x = player.x + (if (player.facing > 0) 14f else -2f),
-          y = player.y + 8f,
-          vx = player.facing * 245f,
-          vy = 0f,
-          dmg = 2,
-          life = 1.1f,
-          color = Color(0xFFFF4F8B),
-        ),
-      )
-      spawnBurst(player.x + 6f + player.facing * 8f, player.y + 8f, Color(0xFFFF77A8), 5, 50f)
+      fireCurrentWeapon()
     }
 
     val moveDir = (if (moveRight) 1 else 0) - (if (moveLeft) 1 else 0)
@@ -759,12 +935,12 @@ class GameEngine(
       spawnBurst(player.x + 6f, player.y + player.h, Color(0xFF946186), 5, 40f)
     }
 
-    // Horizontal Movement & Collision
+    // Horizontal Movement & Collision (0.15f skin prevents floor-seam snagging when landing)
     player.x += player.vx * dt
     var left = kotlin.math.floor(player.x / tile).toInt()
-    var right = kotlin.math.floor((player.x + player.w - 0.01f) / tile).toInt()
-    var top = kotlin.math.floor(player.y / tile).toInt()
-    var bottom = kotlin.math.floor((player.y + player.h - 0.01f) / tile).toInt()
+    var right = kotlin.math.floor((player.x + player.w - 0.05f) / tile).toInt()
+    var top = kotlin.math.floor((player.y + 0.1f) / tile).toInt()
+    var bottom = kotlin.math.floor((player.y + player.h - 0.15f) / tile).toInt()
     for (ty in top..bottom) {
       for (tx in left..right) {
         if (isSolid(getTile(tx, ty))) {
@@ -779,8 +955,8 @@ class GameEngine(
     val prevBottom = player.y + player.h
     player.y += player.vy * dt
     player.onGround = false
-    left = kotlin.math.floor(player.x / tile).toInt()
-    right = kotlin.math.floor((player.x + player.w - 0.01f) / tile).toInt()
+    left = kotlin.math.floor((player.x + 0.05f) / tile).toInt()
+    right = kotlin.math.floor((player.x + player.w - 0.05f) / tile).toInt()
     top = kotlin.math.floor(player.y / tile).toInt()
     bottom = kotlin.math.floor((player.y + player.h - 0.01f) / tile).toInt()
     for (ty in top..bottom) {
@@ -984,21 +1160,16 @@ class GameEngine(
     if (b.defeated) return
     if (b.flash > 0f) b.flash -= dt
     b.wingPhase += dt * (if (b.phase == 2) 11f else 7.5f)
-
-    // Face the player!
     b.facing = if (player.x + 6f < b.x + b.w / 2f) -1 else 1
 
-    // Smooth hovering & swooping
     b.x += (b.targetX - b.x) * min(1f, dt * 2.5f)
     b.y += (b.targetY + sin(time * 2.6f) * 11f - b.y) * min(1f, dt * 3.0f)
 
     val rage = if (b.phase == 2) 0.68f else 1.0f
 
-    // 1. Dragon Fire Breath Telegraph (Mouth opens wide with glowing fire charge!)
     if (b.telegraphTimer > 0f) {
       b.telegraphTimer -= dt
       b.mouthOpen = (b.mouthOpen + dt * 4.5f).coerceAtMost(1f)
-      // Draw ember sparks into dragon's open mouth!
       if (Random.nextFloat() < 0.65f) {
         val mx = b.mouthWorldX()
         val my = b.mouthWorldY()
@@ -1025,13 +1196,11 @@ class GameEngine(
         shake = 5f
       }
     } else if (b.breathTimer > 0f) {
-      // 2. Active Roaring Fire Breath Stream straight out of the Dragon's Mouth!
       b.breathTimer -= dt
       b.mouthOpen = 1f
       val mx = b.mouthWorldX()
       val my = b.mouthWorldY()
       val desiredAngle = atan2((player.y + 10f) - my, (player.x + 6f) - mx)
-      // Gently track player horizontally while sweeping fire stream
       val diff = atan2(sin(desiredAngle - b.breathTargetAngle), cos(desiredAngle - b.breathTargetAngle))
       b.breathTargetAngle += diff * min(1f, dt * 1.4f)
 
@@ -1056,19 +1225,16 @@ class GameEngine(
         )
       }
     } else {
-      // Close jaws smoothly when not breathing fire
       b.mouthOpen = (b.mouthOpen - dt * 3.5f).coerceAtLeast(0f)
       b.timer -= dt
       if (b.timer <= 0f) {
         val roll = Random.nextFloat()
         if (roll < 0.45f) {
-          // Signature Dragon Fire Breath Attack!
           b.telegraphTimer = 0.48f * rage
           sound.playDragonRoar()
           addFloatText(b.x, b.y - 12f, "DRAGON BREATH!", b.type.flameOuter)
           b.timer = 2.4f * rage
         } else if (roll < 0.72f) {
-          // Mouth Fireball Volley
           b.mouthOpen = 0.85f
           sound.playDragonFireBreath()
           val count = if (b.phase == 2) 5 else 3
@@ -1097,7 +1263,6 @@ class GameEngine(
           }
           b.timer = 1.6f * rage
         } else if (roll < 0.88f) {
-          // Elemental Floor Pillars
           val label = when (b.type) {
             DragonBossType.THORN_WYRM -> "THORN ERUPTION!"
             DragonBossType.IGNIS_DRAKE -> "MAGMA GEYSER!"
@@ -1111,7 +1276,6 @@ class GameEngine(
           addFloatText(b.x - 8f, b.y - 10f, label, b.type.flameOuter)
           b.timer = 1.85f * rage
         } else {
-          // Swoop across chamber & drop dragon embers
           b.targetX = if (b.x > (levelW * GameData.TILE) / 2f) 42f else (levelW * GameData.TILE) - 106f
           b.targetY = 64f + Random.nextFloat() * 52f
           val rainCount = if (b.phase == 2) 6 else 4
@@ -1137,7 +1301,6 @@ class GameEngine(
       }
     }
 
-    // Update Dragon Mouth Flame Stream & Damage Check
     val fIt = b.breathFlames.iterator()
     while (fIt.hasNext()) {
       val f = fIt.next()
@@ -1155,7 +1318,6 @@ class GameEngine(
       }
     }
 
-    // Update Elemental Floor Hazards
     val hIt = b.hazards.iterator()
     while (hIt.hasNext()) {
       val v = hIt.next()
@@ -1176,6 +1338,20 @@ class GameEngine(
     }
   }
 
+  private fun triggerExplosiveSplash(x: Float, y: Float, color: Color) {
+    spawnBurst(x, y, color, 18, 125f)
+    enemies.forEach { e ->
+      if (!e.dead && hypot(e.x + e.w / 2f - x, e.y + e.h / 2f - y) < 38f) {
+        damageEnemy(e, 2, color)
+      }
+    }
+    boss?.takeIf { !it.defeated }?.let { b ->
+      if (hypot(b.x + b.w / 2f - x, b.y + b.h / 2f - y) < 46f) {
+        damageBoss(2)
+      }
+    }
+  }
+
   private fun updateProjectilesAndPickups(dt: Float) {
     val tile = GameData.TILE
     val pIt = projectiles.iterator()
@@ -1188,7 +1364,7 @@ class GameEngine(
       }
 
       if (p.homing && p.fromPlayer) {
-        var best = 185f
+        var best = 195f
         var tx = 0f
         var ty = 0f
         var found = false
@@ -1210,9 +1386,9 @@ class GameEngine(
           p.vx += (dx / len) * 520f * dt
           p.vy += (dy / len) * 520f * dt
           val sp = hypot(p.vx, p.vy)
-          if (sp > 210f) {
-            p.vx = (p.vx / sp) * 210f
-            p.vy = (p.vy / sp) * 210f
+          if (sp > 220f) {
+            p.vx = (p.vx / sp) * 220f
+            p.vy = (p.vy / sp) * 220f
           }
         }
       }
@@ -1231,9 +1407,10 @@ class GameEngine(
         spawnBurst(tx * tile + 8f, ty * tile + 8f, Color(0xFF8CEEFF), 10, 75f)
         continue
       }
-      if (isSolid(hitTile) && p.kind != "thorn") {
+      if (isSolid(hitTile) && p.kind != "thorn" && p.kind != "scythe") {
         pIt.remove()
-        spawnBurst(p.x, p.y, p.color, 5, 45f)
+        if (p.explosive) triggerExplosiveSplash(p.x, p.y, p.color)
+        else spawnBurst(p.x, p.y, p.color, 5, 45f)
         continue
       }
 
@@ -1242,6 +1419,7 @@ class GameEngine(
         for (e in enemies) {
           if (p.x >= e.x && p.x <= e.x + e.w && p.y >= e.y && p.y <= e.y + e.h) {
             damageEnemy(e, p.dmg, p.color)
+            if (p.explosive) triggerExplosiveSplash(p.x, p.y, p.color)
             hit = true
             break
           }
@@ -1250,6 +1428,7 @@ class GameEngine(
           boss?.takeIf { !it.defeated }?.let { b ->
             if (p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h) {
               damageBoss(p.dmg)
+              if (p.explosive) triggerExplosiveSplash(p.x, p.y, p.color)
               hit = true
             }
           }
@@ -1306,6 +1485,9 @@ class GameEngine(
       stageTitle = stageTitle,
       seasonId = seasonMeta.id,
       seasonName = seasonMeta.name,
+      isDayMode = isDayMode,
+      currentWeapon = currentWeapon,
+      unlockedWeaponCount = unlockedWeapons.size,
       hp = player.hp,
       maxHp = player.maxHp,
       mana = player.mana,
@@ -1325,6 +1507,7 @@ class GameEngine(
       bannerText = bannerText,
       bannerVisible = bannerTimer > 0f,
       redeemBoss = redeemBossType,
+      fatalityTimer = fatalityTimer,
       selectSeasonIdx = selectSeasonIdx,
       selectStageIdx = selectStageIdx,
     )
