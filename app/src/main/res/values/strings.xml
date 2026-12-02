@@ -1,0 +1,8 @@
+<resources>
+    <string name="app_name">Blood &amp; Briar</string>
+    <string name="music_on">Music On</string>
+    <string name="music_off">Music Muted</string>
+    <string name="sfx_on">SFX On</string>
+    <string name="sfx_off">SFX Muted</string>
+    <string name="pause">Pause</string>
+</resources>

@@ -1,0 +1,2382 @@
+```html
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="theme-color" content="#0d0512" />
+<title>BLOOD &amp; BRIAR — Complete 16-Stage Android Edition</title>
+<style>
+  * {
+    box-sizing: border-box;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    height: 100dvh;
+    background: radial-gradient(circle at center, #140914 0%, #060308 75%, #020103 100%);
+    color: #e4d5e8;
+    font-family: 'Courier New', Courier, monospace;
+    overflow: hidden;
+    touch-action: none;
+    overscroll-behavior: none;
+  }
+  #app {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  }
+  #viewport-wrap {
+    position: relative;
+    width: min(100vw, calc(88dvh * 16 / 9));
+    aspect-ratio: 16 / 9;
+    border: 2px solid #421e3c;
+    box-shadow:
+      0 0 0 2px #140814,
+      0 0 32px rgba(168, 22, 72, 0.35),
+      inset 0 0 24px rgba(0, 0, 0, 0.9);
+    background: #050208;
+    overflow: hidden;
+    flex-shrink: 0;
+  }
+  canvas {
+    width: 100%;
+    height: 100%;
+    display: block;
+    image-rendering: -moz-crisp-edges;
+    image-rendering: -webkit-crisp-edges;
+    image-rendering: pixelated;
+    image-rendering: crisp-edges;
+    touch-action: none;
+  }
+  #scanlines {
+    pointer-events: none;
+    position: absolute;
+    inset: 0;
+    background:
+      linear-gradient(rgba(18, 10, 20, 0) 50%, rgba(0, 0, 0, 0.2) 50%),
+      radial-gradient(circle at center, transparent 60%, rgba(4, 1, 8, 0.5) 100%);
+    background-size: 100% 4px, 100% 100%;
+  }
+
+  #controls-bar {
+    margin-top: 8px;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px 14px;
+    font-size: 11px;
+    color: #a992b3;
+    letter-spacing: 0.3px;
+  }
+  .keycap {
+    display: inline-block;
+    padding: 1px 5px;
+    border: 1px solid #593355;
+    border-bottom-width: 2px;
+    border-radius: 3px;
+    background: #1d101e;
+    color: #f3c8df;
+    font-weight: bold;
+    margin-right: 3px;
+  }
+  .accent-btn {
+    cursor: pointer;
+    background: #271127;
+    color: #f4cae0;
+    border: 1px solid #6b3461;
+    padding: 3px 8px;
+    font-family: inherit;
+    font-size: 11px;
+    border-radius: 3px;
+  }
+  .accent-btn:hover { background: #421a3b; border-color: #b84a87; }
+
+  /* ================= VIRTUAL GAMEPAD ================= */
+  #touch-layer {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 20;
+    display: none;
+  }
+  body.touch-on #touch-layer { display: block; }
+  body.touch-on #controls-bar { display: none; }
+
+  @media (orientation: landscape) {
+    body.touch-on #viewport-wrap {
+      width: min(100vw, calc(100dvh * 16 / 9));
+      max-height: 100dvh;
+      border-width: 0;
+    }
+  }
+  @media (orientation: portrait) {
+    body.touch-on #app {
+      justify-content: flex-start;
+      padding-top: max(8px, env(safe-area-inset-top));
+    }
+    body.touch-on #viewport-wrap {
+      width: 100vw;
+      border-left: 0;
+      border-right: 0;
+    }
+  }
+
+  #touch-top-bar {
+    position: fixed;
+    top: max(6px, env(safe-area-inset-top));
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    gap: 6px;
+    pointer-events: auto;
+    z-index: 30;
+  }
+  .t-pill {
+    background: rgba(24, 9, 28, 0.78);
+    border: 1px solid rgba(181, 66, 125, 0.65);
+    color: #f7cfe3;
+    font-family: inherit;
+    font-size: 10px;
+    font-weight: bold;
+    padding: 5px 9px;
+    border-radius: 14px;
+    backdrop-filter: blur(2px);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
+  }
+  .t-pill:active, .t-pill.active {
+    background: rgba(168, 36, 98, 0.85);
+    border-color: #ffd1e6;
+    transform: scale(0.95);
+  }
+
+  #dpad-zone {
+    position: fixed;
+    left: max(14px, env(safe-area-inset-left));
+    bottom: max(18px, env(safe-area-inset-bottom));
+    width: 144px;
+    height: 144px;
+    pointer-events: auto;
+    touch-action: none;
+  }
+  .dpad-base {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    border-radius: 50%;
+    background: radial-gradient(circle, rgba(35, 14, 42, 0.55) 0%, rgba(15, 5, 20, 0.35) 70%, transparent 100%);
+    border: 2px solid rgba(166, 58, 114, 0.45);
+  }
+  .dpad-arm {
+    position: absolute;
+    background: rgba(34, 14, 40, 0.78);
+    border: 2px solid rgba(186, 70, 128, 0.65);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #f2c4dc;
+    font-size: 14px;
+    font-weight: bold;
+    transition: background 0.05s;
+  }
+  .dpad-arm.active {
+    background: rgba(196, 45, 108, 0.88);
+    border-color: #ffe0f0;
+    color: #fff;
+    box-shadow: 0 0 12px rgba(235, 72, 136, 0.7);
+  }
+  #dp-up    { left: 48px; top: 4px;   width: 48px; height: 46px; border-radius: 8px 8px 0 0; border-bottom: 0; }
+  #dp-down  { left: 48px; bottom: 4px;width: 48px; height: 46px; border-radius: 0 0 8px 8px; border-top: 0; }
+  #dp-left  { left: 4px;  top: 48px;  width: 46px; height: 48px; border-radius: 8px 0 0 8px; border-right: 0; }
+  #dp-right { right: 4px; top: 48px;  width: 46px; height: 48px; border-radius: 0 8px 8px 0; border-left: 0; }
+  #dp-center {
+    position: absolute; left: 48px; top: 48px; width: 48px; height: 48px;
+    background: rgba(28, 11, 34, 0.85);
+    display: flex; align-items: center; justify-content: center;
+  }
+  #dp-center::after {
+    content: ''; width: 16px; height: 16px; border-radius: 50%;
+    border: 2px solid rgba(186, 70, 128, 0.45);
+  }
+
+  #action-zone {
+    position: fixed;
+    right: max(14px, env(safe-area-inset-right));
+    bottom: max(16px, env(safe-area-inset-bottom));
+    width: 172px;
+    height: 156px;
+    pointer-events: none;
+  }
+  .act-btn {
+    position: absolute;
+    pointer-events: auto;
+    touch-action: none;
+    border-radius: 50%;
+    border: 2px solid rgba(212, 86, 145, 0.72);
+    background: radial-gradient(circle at 35% 30%, rgba(74, 23, 66, 0.84), rgba(24, 8, 28, 0.86));
+    color: #ffe3f2;
+    font-family: inherit;
+    font-weight: bold;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.65), inset 0 1px 4px rgba(255, 190, 225, 0.25);
+    transition: transform 0.05s, background 0.05s;
+  }
+  .act-btn.active {
+    transform: scale(0.91);
+    background: radial-gradient(circle, #d93870, #78173c);
+    border-color: #ffffff;
+    box-shadow: 0 0 16px rgba(255, 84, 147, 0.85);
+  }
+  .act-btn span.lbl { font-size: 11px; letter-spacing: 0.4px; }
+  .act-btn span.sub { font-size: 8px; opacity: 0.78; margin-top: 1px; }
+
+  #btn-jump   { right: 6px;  bottom: 8px;  width: 68px; height: 68px; border-color: rgba(255, 120, 175, 0.85); }
+  #btn-bolt   { right: 84px; bottom: 18px; width: 56px; height: 56px; }
+  #btn-dash   { right: 84px; bottom: 84px; width: 52px; height: 52px; }
+  #btn-assist { right: 12px; bottom: 88px; width: 54px; height: 54px; border-color: rgba(145, 224, 255, 0.8); }
+  #btn-assist.on-cd { opacity: 0.55; border-color: rgba(130, 110, 145, 0.55); }
+
+  @media (max-height: 400px) and (orientation: landscape) {
+    #dpad-zone { width: 126px; height: 126px; bottom: 10px; left: max(8px, env(safe-area-inset-left)); }
+    #dp-up, #dp-down { left: 42px; width: 42px; height: 40px; }
+    #dp-left, #dp-right { top: 42px; width: 40px; height: 42px; }
+    #dp-center { left: 42px; top: 42px; width: 42px; height: 42px; }
+    #action-zone { width: 158px; height: 142px; bottom: 8px; right: max(8px, env(safe-area-inset-right)); }
+    #btn-jump { width: 62px; height: 62px; }
+    #btn-bolt { width: 52px; height: 52px; right: 76px; }
+    #btn-dash { width: 48px; height: 48px; right: 76px; bottom: 76px; }
+    #btn-assist { width: 50px; height: 50px; bottom: 80px; }
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="viewport-wrap">
+    <canvas id="game" width="480" height="270"></canvas>
+    <div id="scanlines"></div>
+  </div>
+
+  <div id="controls-bar">
+    <span><span class="keycap">A/D / ◀▶</span>Move</span>
+    <span><span class="keycap">W / ▲ / Space</span>Jump</span>
+    <span><span class="keycap">Z / J</span>Bolt</span>
+    <span><span class="keycap">X / K</span>Dash</span>
+    <span><span class="keycap">C / L</span>Assist</span>
+    <span><span class="keycap">E / Shift</span>Switch</span>
+    <span><span class="keycap">B</span>Unlock All</span>
+    <button class="accent-btn" id="btn-mute">Audio: ON (M)</button>
+    <button class="accent-btn" id="btn-crt">CRT: ON</button>
+    <button class="accent-btn" id="btn-pad-toggle">Touch Pad: AUTO</button>
+  </div>
+</div>
+
+<div id="touch-layer">
+  <div id="touch-top-bar">
+    <button class="t-pill" id="t-pause">PAUSE</button>
+    <button class="t-pill" id="t-switch">COMP (E)</button>
+    <button class="t-pill" id="t-unlock">ALL [B]</button>
+    <button class="t-pill" id="t-mute">SFX</button>
+    <button class="t-pill" id="t-full">FULL</button>
+  </div>
+
+  <div id="dpad-zone">
+    <div class="dpad-base">
+      <div class="dpad-arm" id="dp-up">▲</div>
+      <div class="dpad-arm" id="dp-down">▼</div>
+      <div class="dpad-arm" id="dp-left">◀</div>
+      <div class="dpad-arm" id="dp-right">▶</div>
+      <div id="dp-center"></div>
+    </div>
+  </div>
+
+  <div id="action-zone">
+    <button class="act-btn" id="btn-assist"><span class="lbl">SKILL</span><span class="sub" id="assist-sub">C</span></button>
+    <button class="act-btn" id="btn-dash"><span class="lbl">DASH</span><span class="sub">X</span></button>
+    <button class="act-btn" id="btn-bolt"><span class="lbl">BOLT</span><span class="sub">Z</span></button>
+    <button class="act-btn" id="btn-jump"><span class="lbl">JUMP</span><span class="sub">OK</span></button>
+  </div>
+</div>
+
+<script>
+(() => {
+  'use strict';
+
+  // =========================================================================
+  // 1. CONSTANTS & WORLD STRUCTURE (ALL 4 SEASONS / 16 PLAYABLE STAGES)
+  // =========================================================================
+  const W = 480;
+  const H = 270;
+  const TILE = 16;
+
+  const canvas = document.getElementById('game');
+  const ctx = canvas.getContext('2d', { alpha: false });
+  ctx.imageSmoothingEnabled = false;
+
+  const lightCanvas = document.createElement('canvas');
+  lightCanvas.width = W;
+  lightCanvas.height = H;
+  const lightCtx = lightCanvas.getContext('2d');
+  lightCtx.imageSmoothingEnabled = false;
+
+  const SEASONS = [
+    {
+      id: 1,
+      name: 'Cursed Spring',
+      nativeName: 'بهار نفرین‌شده',
+      palette: { skyTop: '#120819', skyMid: '#241028', skyBot: '#3b152a', accent: '#d9487b', mote: '#eb5b8c' },
+      stages: [
+        { code: '1-1', title: 'Weeping Courtyard', playable: true },
+        { code: '1-2', title: 'Bleeding Orchard', playable: true },
+        { code: '1-3', title: 'Catacomb of Roots', playable: true },
+        { code: '1-4', title: 'Altar of the Thorn Matriarch', playable: true, boss: true }
+      ]
+    },
+    {
+      id: 2,
+      name: 'Scorched Summer',
+      nativeName: 'تابستان سوخته',
+      palette: { skyTop: '#170706', skyMid: '#36110a', skyBot: '#611e0d', accent: '#f27d32', mote: '#ff8b33' },
+      stages: [
+        { code: '2-1', title: 'Ashen Eclipse', playable: true },
+        { code: '2-2', title: 'Charred Citadel', playable: true },
+        { code: '2-3', title: 'Magma Ossuary', playable: true },
+        { code: '2-4', title: 'Forge of Ignis', playable: true, boss: true }
+      ]
+    },
+    {
+      id: 3,
+      name: 'Haunted Autumn',
+      nativeName: 'پاییز تسخیرشده',
+      palette: { skyTop: '#0b0a14', skyMid: '#1d182b', skyBot: '#382422', accent: '#d99a3b', mote: '#e08b36' },
+      stages: [
+        { code: '3-1', title: 'Withered Windmills', playable: true },
+        { code: '3-2', title: 'Lantern Graveyard', playable: true },
+        { code: '3-3', title: 'Hollow Mire', playable: true },
+        { code: '3-4', title: 'Sanctum of Lord Hollow', playable: true, boss: true }
+      ]
+    },
+    {
+      id: 4,
+      name: 'Eternal Winter',
+      nativeName: 'زمستان ابدی',
+      palette: { skyTop: '#050b17', skyMid: '#0d1d33', skyBot: '#1b354d', accent: '#6ecbf5', mote: '#c7f0ff' },
+      stages: [
+        { code: '4-1', title: 'Frozen Catacombs', playable: true },
+        { code: '4-2', title: 'Blizzard Spire', playable: true },
+        { code: '4-3', title: 'Mirror Crypt', playable: true },
+        { code: '4-4', title: 'Throne of the Frost Lich', playable: true, boss: true }
+      ]
+    }
+  ];
+
+  const STAGE_ORDER = [
+    '1-1', '1-2', '1-3', '1-4',
+    '2-1', '2-2', '2-3', '2-4',
+    '3-1', '3-2', '3-3', '3-4',
+    '4-1', '4-2', '4-3', '4-4'
+  ];
+
+  const COMPANION_DEFS = [
+    { id: 'thorn',  name: 'Thorn Spirit',  color: '#e65588', glow: '#ff96bc', cooldown: 6.5 },
+    { id: 'cinder', name: 'Cinder Warden', color: '#f27d29', glow: '#ffd266', cooldown: 9.0 },
+    { id: 'hollow', name: 'Lord Hollow',   color: '#63d9c8', glow: '#a8fff0', cooldown: 8.5 }
+  ];
+
+  // =========================================================================
+  // 2. ANDROID HAPTICS & WEB AUDIO ENGINE
+  // =========================================================================
+  function haptic(ms = 12) {
+    if (navigator.vibrate) {
+      try { navigator.vibrate(ms); } catch (e) {}
+    }
+  }
+
+  class AudioEngine {
+    constructor() {
+      this.ctx = null;
+      this.muted = false;
+      this.musicTimer = null;
+      this.step = 0;
+      this.mode = 'menu';
+    }
+
+    init() {
+      if (!this.ctx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (AC) this.ctx = new AC();
+      }
+      if (this.ctx && this.ctx.state === 'suspended') {
+        this.ctx.resume().catch(() => {});
+      }
+      if (!this.muted && !this.musicTimer) this.startMusic(this.mode);
+    }
+
+    toggleMute() {
+      this.muted = !this.muted;
+      document.getElementById('btn-mute').textContent = `Audio: ${this.muted ? 'OFF' : 'ON'} (M)`;
+      document.getElementById('t-mute').textContent = this.muted ? 'MUTE' : 'SFX';
+      document.getElementById('t-mute').classList.toggle('active', this.muted);
+      if (this.muted) this.stopMusic();
+      else this.startMusic(this.mode);
+    }
+
+    playTone(freq, dur, type = 'square', vol = 0.08, slideTo = null, delay = 0) {
+      if (this.muted || !this.ctx) return;
+      const t = this.ctx.currentTime + delay;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, t);
+      if (slideTo) osc.frequency.exponentialRampToValueAtTime(Math.max(20, slideTo), t + dur);
+      gain.gain.setValueAtTime(0.0001, t);
+      gain.gain.linearRampToValueAtTime(vol, t + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      osc.connect(gain); gain.connect(this.ctx.destination);
+      osc.start(t); osc.stop(t + dur + 0.02);
+    }
+
+    playNoise(dur, vol = 0.08, highpass = 500) {
+      if (this.muted || !this.ctx) return;
+      const len = Math.floor(this.ctx.sampleRate * dur);
+      const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+      const src = this.ctx.createBufferSource(); src.buffer = buf;
+      const filter = this.ctx.createBiquadFilter(); filter.type = 'highpass'; filter.frequency.value = highpass;
+      const gain = this.ctx.createGain(); const t = this.ctx.currentTime;
+      gain.gain.setValueAtTime(vol, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
+      src.connect(filter); filter.connect(gain); gain.connect(this.ctx.destination);
+      src.start(t);
+    }
+
+    sfxJump() { this.playTone(190, 0.14, 'square', 0.07, 460); }
+    sfxCast() { this.playTone(540, 0.12, 'sawtooth', 0.06, 170); this.playNoise(0.06, 0.03, 1800); }
+    sfxDash() { this.playNoise(0.14, 0.08, 900); this.playTone(280, 0.13, 'triangle', 0.06, 95); }
+    sfxStomp() { this.playTone(170, 0.1, 'square', 0.1, 75); this.playTone(320, 0.09, 'triangle', 0.07, 490, 0.03); }
+    sfxHit() { this.playNoise(0.18, 0.11, 220); this.playTone(140, 0.2, 'sawtooth', 0.09, 52); }
+    sfxPickup() { this.playTone(523, 0.07, 'square', 0.06); this.playTone(784, 0.11, 'square', 0.06, null, 0.05); }
+    sfxHeal() {
+      this.playTone(440, 0.08, 'triangle', 0.08);
+      this.playTone(554, 0.08, 'triangle', 0.08, null, 0.07);
+      this.playTone(659, 0.14, 'triangle', 0.08, null, 0.14);
+    }
+    sfxCompanion() { this.playTone(392, 0.08, 'triangle', 0.08); this.playTone(587, 0.12, 'square', 0.06, 784, 0.06); }
+    sfxBossRoar() { this.playTone(95, 0.45, 'sawtooth', 0.11, 46); this.playNoise(0.35, 0.07, 150); }
+    sfxRedeem() {
+      [293.66, 349.23, 440, 587.33, 698.46, 880].forEach((n, i) =>
+        this.playTone(n, 0.22, 'triangle', 0.08, null, i * 0.09)
+      );
+    }
+
+    startMusic(mode) {
+      this.mode = mode;
+      if (this.musicTimer) clearInterval(this.musicTimer);
+      this.musicTimer = null;
+      if (this.muted) return;
+
+      const patterns = {
+        menu:   { tempo: 260, lead: [220, 0, 261.6, 246.9, 220, 0, 196, 174.6, 164.8, 0, 196, 220, 246.9, 0, 164.8, 0], bass: [110, 110, 110, 110, 87.3, 87.3, 82.4, 82.4] },
+        spring: { tempo: 185, lead: [293.7, 349.2, 440, 415.3, 440, 349.2, 329.6, 293.7, 261.6, 293.7, 349.2, 329.6, 293.7, 220, 277.2, 220], bass: [73.4, 146.8, 73.4, 146.8, 65.4, 130.8, 55, 110] },
+        summer: { tempo: 170, lead: [246.9, 293.7, 370, 392, 370, 293.7, 277.2, 246.9, 220, 246.9, 293.7, 277.2, 246.9, 185, 220, 185], bass: [61.7, 123.5, 61.7, 123.5, 55, 110, 49, 98] },
+        autumn: { tempo: 195, lead: [261.6, 311.1, 392, 370, 392, 311.1, 293.7, 261.6, 233.1, 261.6, 311.1, 293.7, 261.6, 196, 246.9, 196], bass: [65.4, 130.8, 65.4, 130.8, 58.3, 116.5, 49, 98] },
+        winter: { tempo: 205, lead: [329.6, 392, 493.9, 466.2, 493.9, 392, 370, 329.6, 293.7, 329.6, 392, 370, 329.6, 246.9, 311.1, 246.9], bass: [82.4, 164.8, 82.4, 164.8, 73.4, 146.8, 61.7, 123.5] },
+        boss:   { tempo: 135, lead: [293.7, 0, 440, 415.3, 392, 349.2, 329.6, 349.2, 293.7, 0, 523.3, 493.9, 440, 392, 349.2, 329.6], bass: [73.4, 73.4, 146.8, 73.4, 65.4, 65.4, 130.8, 82.4] },
+        victory:{ tempo: 220, lead: [293.7, 369.9, 440, 587.3, 440, 587.3, 659.3, 587.3], bass: [73.4, 110, 98, 110] }
+      };
+
+      const pat = patterns[mode] || patterns.spring;
+      this.musicTimer = setInterval(() => {
+        if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+        const l = pat.lead[this.step % pat.lead.length];
+        const b = pat.bass[this.step % pat.bass.length];
+        if (l > 0) this.playTone(l, pat.tempo / 1000 * 0.85, 'triangle', 0.025);
+        if (b > 0) this.playTone(b, pat.tempo / 1000 * 0.9, 'sawtooth', 0.018);
+        this.step++;
+      }, pat.tempo);
+    }
+
+    stopMusic() {
+      if (this.musicTimer) { clearInterval(this.musicTimer); this.musicTimer = null; }
+    }
+  }
+
+  const audio = new AudioEngine();
+
+  // =========================================================================
+  // 3. PROCEDURAL 32-BIT PIXEL ART SPRITE ENGINE (ALL 4 SEASONS & 4 BOSSES)
+  // =========================================================================
+  function makePixelSprite(grid, palette, scale = 1) {
+    const h = grid.length, w = grid[0].length;
+    const c = document.createElement('canvas'); c.width = w * scale; c.height = h * scale;
+    const x = c.getContext('2d');
+    for (let py = 0; py < h; py++) {
+      const row = grid[py];
+      for (let px = 0; px < w; px++) {
+        const ch = row[px];
+        if (ch === '.' || !palette[ch]) continue;
+        x.fillStyle = palette[ch];
+        x.fillRect(px * scale, py * scale, scale, scale);
+      }
+    }
+    return c;
+  }
+
+  const PAL = {
+    player: { 'K': '#120914', 'H': '#591229', 'R': '#a31c42', 'r': '#d93860', 'B': '#1f1629', 'b': '#362747', 'S': '#d4b29f', 's': '#9e7c6d', 'E': '#ffe066', 'G': '#d9a441', 'M': '#2e1b24', 'L': '#2c191e' },
+    spring: { '0': '#1a111f', '1': '#2d1e33', '2': '#422c4a', '3': '#5e3d5f', 'M': '#2b4730', 'm': '#457544', 'B': '#8f254f', 'b': '#cf4472', 'T': '#3d252c', 't': '#754050', 'P': '#2a6b52', 'p': '#62cf7c' },
+    summer: { '0': '#1a0c0c', '1': '#2e1614', '2': '#4a231c', '3': '#693428', 'M': '#8a2b14', 'm': '#e0581d', 'B': '#ffae33', 'b': '#fff08a', 'T': '#332b36', 't': '#665363', 'P': '#b33412', 'p': '#ff9933' },
+    autumn: { '0': '#140f17', '1': '#261d29', '2': '#3b2b38', '3': '#543f4a', 'M': '#6b3e19', 'm': '#b86725', 'B': '#c98a2c', 'b': '#ffd266', 'T': '#2e221b', 't': '#755033', 'P': '#2e4a47', 'p': '#63c7b2' },
+    winter: { '0': '#0b1524', '1': '#152740', '2': '#243d5e', '3': '#3f638a', 'M': '#4c88b5', 'm': '#a8e3ff', 'B': '#5ce1ff', 'b': '#ffffff', 'T': '#2c486b', 't': '#8fd7ff', 'P': '#123d5c', 'p': '#6ee7ff' }
+  };
+
+  const SPRITES = {};
+
+  function buildSprites() {
+    const pIdle = [
+      '......KKKK......', '.....KHHHHK.....', '....KHRRRRHK....', '...KRRRRRRRRK...',
+      '..KHHHHHHHHHHK..', '.KrrrrrrrrrrrrK.', '...KKSSSSSSKK...', '...KSEESSEESK...',
+      '...KSMMMMMMSK...', '....KssssssK....', '...KKBBBBBBKK...', '..KHHBGGGGGBHK..',
+      '.KHHBBBBBBBBHHK.', '.KSKBBBBBBBBKSK.', '..K.KBBBBBBK.K..', '....KBBKKBBK....',
+      '....KBBKKBBK....', '....KLLKKLLK....', '...KLLLKKLLLK...', '...KKKK..KKKK...'
+    ];
+    const pRun1 = [
+      '......KKKK......', '.....KHHHHK.....', '....KHRRRRHK....', '...KRRRRRRRRK...',
+      '..KHHHHHHHHHHK..', '.KrrrrrrrrrrrrK.', '...KKSSSSSSKK...', '...KSEESSEESK...',
+      '...KSMMMMMMSK...', '....KssssssK....', '...KKBBBBBBKK...', '..KHHBGGGGGBHK..',
+      '.KHHBBBBBBBBHHK.', '..SKBBBBBBBBKS..', '....KBBBBBBK....', '...KBBK..KBBK...',
+      '..KLLK....KLLK..', '.KLLK......KLLK.', '.KKK........KKK.', '................'
+    ];
+    const pRun2 = [
+      '.......KKKK.....', '......KHHHHK....', '.....KHRRRRHK...', '....KRRRRRRRRK..',
+      '...KHHHHHHHHHHK.', '..KrrrrrrrrrrrrK', '....KKSSSSSSKK..', '....KSEESSEESK..',
+      '....KSMMMMMMSK..', '.....KssssssK...', '....KKBBBBBBKK..', '...KHHBGGGGGBHK.',
+      '...KHHBBBBBBHHK.', '....KBBBBBBBBK..', '.....KBBBBBBK...', '.....KBBKKBBK...',
+      '.....KLLKKLLK...', '....KLLK..KLLK..', '....KKK....KKK..', '................'
+    ];
+    const pJump = [
+      '......KKKK......', '.....KHHHHK.....', '....KHRRRRHK....', '...KRRRRRRRRK...',
+      '..KHHHHHHHHHHK..', '.KrrrrrrrrrrrrK.', '...KKSSSSSSKK...', '...KSEESSEESK...',
+      '...KSMMMMMMSK...', '....KssssssK....', '..KKKBBBBBBKKK..', '.KSHHBGGGGGBHHSK',
+      '.KK.KBBBBBBK.KK.', '....KBBBBBBK....', '...KBBK..KBBK...', '..KLLK....KLLK..',
+      '..KKK......KKK..', '................', '................', '................'
+    ];
+
+    SPRITES.playerIdle = makePixelSprite(pIdle, PAL.player);
+    SPRITES.playerRun = [makePixelSprite(pRun1, PAL.player), makePixelSprite(pIdle, PAL.player), makePixelSprite(pRun2, PAL.player)];
+    SPRITES.playerJump = makePixelSprite(pJump, PAL.player);
+
+    const makeStoneTile = (pal, topMoss) => {
+      const g = [];
+      for (let y = 0; y < 16; y++) {
+        let row = '';
+        for (let x = 0; x < 16; x++) {
+          if (topMoss && y === 0) row += (x % 3 === 0 ? 'b' : 'm');
+          else if (topMoss && y === 1) row += (x % 4 === 1 ? 'B' : 'M');
+          else if (topMoss && y === 2 && x % 2 === 0) row += 'M';
+          else if (y === 0 || y === 8 || (y < 8 && x === 0) || (y >= 8 && x === 8)) row += '0';
+          else if (y === 1 || y === 9) row += '3';
+          else if ((x + y) % 5 === 0) row += '1';
+          else row += '2';
+        }
+        g.push(row);
+      }
+      return makePixelSprite(g, pal);
+    };
+    const makeBrickTile = (pal) => {
+      const g = [];
+      for (let y = 0; y < 16; y++) {
+        let row = '';
+        for (let x = 0; x < 16; x++) {
+          if (y % 4 === 0) row += '0';
+          else if ((Math.floor(y / 4) % 2 === 0 && x % 8 === 0) || (Math.floor(y / 4) % 2 === 1 && (x + 4) % 8 === 0)) row += '0';
+          else if (y % 4 === 1) row += '3';
+          else row += ((x * y) % 7 === 0 ? '1' : '2');
+        }
+        g.push(row);
+      }
+      return makePixelSprite(g, pal);
+    };
+    const makePlatformTile = (pal) => {
+      const g = [];
+      for (let y = 0; y < 16; y++) {
+        let row = '';
+        for (let x = 0; x < 16; x++) {
+          if (y === 0) row += '3';
+          else if (y === 1 || y === 2) row += (x % 3 === 0 ? 'B' : '2');
+          else if (y === 3) row += '0';
+          else if (y === 4 && (x === 2 || x === 13)) row += 'T';
+          else row += '.';
+        }
+        g.push(row);
+      }
+      return makePixelSprite(g, pal);
+    };
+    const makeSpikeTile = (pal) => makePixelSprite([
+      '................', '................', '................', '................',
+      '...t.......t....', '..tTt.....tTt...', '..tBt.....tBt...', '.tTTTt...tTTTt..',
+      '.tTTTt.t.tTTTt..', 'tTTTTTtTtTTTTTt.', 'tBTBTTTBTBTTTBTt', 'TTTTTTTTTTTTTTTT',
+      '0T0T0T0T0T0T0T0T', '0000000000000000', '1111111111111111', '0000000000000000'
+    ], pal);
+    const makeLiquidTile = (pal) => {
+      const g = [];
+      for (let y = 0; y < 16; y++) {
+        let row = '';
+        for (let x = 0; x < 16; x++) {
+          if (y < 2) row += (x % 4 < 2 ? 'p' : 'P');
+          else if ((x + y) % 5 === 0) row += 'p';
+          else row += 'P';
+        }
+        g.push(row);
+      }
+      return makePixelSprite(g, pal);
+    };
+
+    const buildTset = (pal) => ({
+      ground: makeStoneTile(pal, true), stone: makeBrickTile(pal),
+      plat: makePlatformTile(pal), spike: makeSpikeTile(pal), liquid: makeLiquidTile(pal)
+    });
+
+    SPRITES.tiles = {
+      1: buildTset(PAL.spring),
+      2: buildTset(PAL.summer),
+      3: buildTset(PAL.autumn),
+      4: buildTset(PAL.winter)
+    };
+
+    // Enemies
+    SPRITES.blightCap = makePixelSprite([
+      '....KKKKKKKK....', '..KKRRRRRRRRKK..', '.KRRPPRRRRPPPRK.', 'KRRPPPRRRRPPPRRK',
+      'KRRRRRRRRRRRRRRK', 'KRRPRRRRRRRRPRRK', '.KKKKKKKKKKKKKK.', '...KSSSSSSSSK...',
+      '...KSEESSEESK...', '...KSSSSSSSSK...', '....KSSSSSSK....', '...KSSKKKKSSK...',
+      '...KLLK..KLLK...', '..KLLK....KLLK..', '..KKK......KKK..', '................'
+    ], { 'K': '#140814', 'R': '#6e1948', 'P': '#d94890', 'S': '#a38998', 'E': '#94ff66', 'L': '#3b2436' });
+
+    SPRITES.briarWisp = makePixelSprite([
+      '.....KKKKKK.....', '...KKPPPPPPKK...', '..KPPBBBBBBPPK..', '.KPBWWWWWWWWBPK.',
+      '.KPWWKKWWKKWWPK.', '.KPWWEEWWEEWWPK.', '.KPWWWWKKWWWWPK.', '..KPWWWWWWWWPK..',
+      '...KWWKWWKWWK...', '...KKKKKK.KKK...', '..KP..KP...KP...', '..K...K.....K...',
+      '................', '................', '................', '................'
+    ], { 'K': '#140614', 'P': '#9c2257', 'B': '#e04f87', 'W': '#dfd3e3', 'E': '#ff3b5c' });
+
+    SPRITES.gloomKnight = makePixelSprite([
+      '......KKKKKK......', '.....KAAAAAAK.....', '....KAAWWWWAAK....', '....KAWKEEKWAK....',
+      '....KAAWWWWAAK....', '.....KKKKKKKK.....', '...KKAAAAAAAAKK...', '..KAARRRRRRRRAAK..',
+      '.KAAARAAAAAARAAAK.', '.KAKKAAAAAAAAKKAK.', '.KSK.KAAAAAAK.KSK.', '.....KAAAAAAK.....',
+      '.....KAAKKAAK.....', '.....KAAKKAAK.....', '....KAAK..KAAK....', '....KAAK..KAAK....',
+      '...KAAK....KAAK...', '...KKK......KKK...'
+    ], { 'K': '#0f0914', 'A': '#5a506b', 'W': '#cfc8de', 'E': '#ff4d6d', 'R': '#8c193f', 'S': '#a6a0b5' });
+
+    SPRITES.ashRevenant = makePixelSprite([
+      '....KKKKKKKK....', '...KOOFFFFOOK...', '..KOFYYYYYYFOK..', '..KOFKKFFKKFOK..',
+      '..KOFEEFFEEFOK..', '...KOOOOOOOOOK..', '..KKOOFFFFOOKK..', '.KOOOFFYYFFOOOK.',
+      '.KO.KOOOOOOK.OK.', '....KOOOOOOK....', '...KOOK..KOOK...', '...KOOK..KOOK...',
+      '..KOOK....KOOK..', '..KKK......KKK..'
+    ], { 'K': '#170705', 'O': '#4a231c', 'F': '#d94d1a', 'Y': '#ffae33', 'E': '#fff799' });
+
+    SPRITES.emberImp = makePixelSprite([
+      '.....KKKKKK.....', '...KKOOOOOOKK...', '..KOOFFFFFFOOK..', '.KOFYYYYYYYYFOK.',
+      '.KOFKKFFFFKKFOK.', '.KOFEEFFFFEEFOK.', '..KOOFFFFFFOOK..', '...KKKKKKKKKK...',
+      '..KOF.KOOOK.FOK.', '..KO..K...K..OK.', '......K...K.....', '................'
+    ], { 'K': '#1c0703', 'O': '#6b1d0b', 'F': '#eb581c', 'Y': '#ffd152', 'E': '#ffffff' });
+
+    SPRITES.pumpkinGhoul = makePixelSprite([
+      '......KKKK......', '.....KGGGGK.....', '..KKKOOOOOOKKK..', '.KOOYYYYYYYYOOK.',
+      '.KOYKKEEEKKEYOK.', '.KOOYYYYYYYYOOK.', '.KOYKKYYYYKKYOK.', '..KKOOOOOOOOOK..',
+      '...KKBBBBBBKK...', '..KBBBBBBBBBBK..', '..KB.KBBBBK.BK..', '.....KBKKBK.....',
+      '....KBB..BBK....', '....KKK..KKK....'
+    ], { 'K': '#120814', 'G': '#3c6e37', 'O': '#9e3e11', 'Y': '#f07b22', 'E': '#a8ffeb', 'B': '#2b1b2e' });
+
+    SPRITES.lanternPhantom = makePixelSprite([
+      '.....KKKKKK.....', '...KKCCCCCCKK...', '..KCCLLLLLLCCK..', '.KCLGGGGGGGGGLCK',
+      '.KCLGKKEEKKEGLCK', '.KCLGGGGGGGGGLCK', '..KCLLLLLLLLCCK.', '...KCCKKKKCCK...',
+      '..KCC.KCCK.CCK..', '.KC...K..K...CK.', '......K..K......', '................'
+    ], { 'K': '#09171a', 'C': '#1b5f66', 'L': '#4cd9c9', 'G': '#c9fff5', 'E': '#ffe066' });
+
+    SPRITES.frostThrall = makePixelSprite([
+      '......KKKKKK......', '.....KIIIIIIK.....', '....KIIWWWWIIK....', '....KIWKEEKWIK....',
+      '....KIIWWWWIIK....', '.....KKKKKKKK.....', '...KKIIIIIIIIKK...', '..KIICCCCCCCCIKK..',
+      '.KIIICIIIIIICIIIK.', '.KIKKIIIIIIIIKKIK.', '.KWK.KIIIIIIK.KWK.', '.....KIIIIIIK.....',
+      '.....KIIKKIIK.....', '....KIIK..KIIK....', '...KIIK....KIIK...', '...KKK......KKK...'
+    ], { 'K': '#08121f', 'I': '#3f76a8', 'W': '#d9f6ff', 'E': '#5ceeff', 'C': '#1e426e' });
+
+    // Companions
+    SPRITES.compThorn = makePixelSprite([
+      '....KKKKKK....', '..KKPPPPPPKK..', '.KPPLLLLLLPPK.', '.KPLGGGGGGGLPK',
+      '.KPLGKEEKGGLPK', '.KPLGGGGGGGLPK', '..KPLLLLLLPPK.', '...KKPPPPPPKK.',
+      '..KPK.KPPK.KPK', '.KP...K..K..PK', '......K..K....'
+    ], { 'K': '#1f0818', 'P': '#a8225a', 'L': '#eb5b92', 'G': '#ffd1e3', 'E': '#8fff70' });
+
+    SPRITES.compCinder = makePixelSprite([
+      '....KKKKKK....', '...KOOOOOOK...', '..KOFFFFFFOK..', '.KOFYYYYYYFOK.',
+      '.KOFKKEEKFFOK.', '.KOFYYYYYYFOK.', '..KOOOOOOOOOK.', '...KKOOOOOKK..',
+      '..KOFK.KK.KFOK', '..KK......KK..'
+    ], { 'K': '#1c0904', 'O': '#872a12', 'F': '#ed681c', 'Y': '#ffd152', 'E': '#ffffff' });
+
+    SPRITES.compHollow = makePixelSprite([
+      '....KKKKKK....', '..KKCCCCCCKK..', '.KCCLLLLLLCCK.', '.KCLGGGGGGGLCK',
+      '.KCLGKEEKGGLCK', '.KCLGGGGGGGLCK', '..KCLLLLLLCCK.', '...KKCCCCCCKK.',
+      '..KC.KCCCCK.CK', '.....K....K...'
+    ], { 'K': '#08171c', 'C': '#1c6b70', 'L': '#4cd9c9', 'G': '#bffff4', 'E': '#ffe66d' });
+
+    // 4 Procedural Season Bosses (48x52)
+    function makeBossSprite(pal, style) {
+      const g = [];
+      for (let y = 0; y < 52; y++) {
+        let row = '';
+        for (let x = 0; x < 48; x++) {
+          const dx = x - 24, dist = Math.hypot(dx, y - 24);
+          if (style === 'matriarch') {
+            if (y < 14 && Math.abs(dx) > 6 && Math.abs(dx) < 16 && Math.abs(dx - (y - 14) * 0.5) < 4) row += 'W';
+            else if (y >= 4 && y <= 18 && Math.abs(dx) <= 9) {
+              if (y >= 10 && y <= 13 && (Math.abs(dx + 4) <= 1 || Math.abs(dx - 4) <= 1)) row += 'E';
+              else if (dist < 11) row += (y < 9 ? 'b' : 'w');
+              else row += 'K';
+            } else if (dist < 17 && y >= 14) {
+              if (Math.hypot(dx, y - 26) < 4.5) row += 'C';
+              else if (Math.hypot(dx, y - 26) < 7) row += 'b';
+              else if ((x + y) % 5 === 0) row += 'g';
+              else row += (dx % 3 === 0 ? 'w' : 'W');
+            } else if (y >= 34 && Math.abs(dx) < 20 && (x % 6 < 3)) row += (y > 46 ? 'B' : 'W');
+            else row += '.';
+          } else if (style === 'ignis') {
+            // Armored Molten Knight with horned helm & magma chest
+            if (y < 16 && Math.abs(dx) > 5 && Math.abs(dx) < 14 && Math.abs(dx - (14 - y) * 0.6) < 3.5) row += 'C';
+            else if (y >= 6 && y <= 19 && Math.abs(dx) <= 8) {
+              if (y >= 11 && y <= 13 && Math.abs(dx) <= 5) row += 'E';
+              else row += 'W';
+            } else if (y >= 19 && y <= 44 && Math.abs(dx) <= (y < 28 ? 16 : 12)) {
+              if (Math.hypot(dx, y - 28) < 5) row += 'C';
+              else if (Math.abs(dx) > 12 && y < 30) row += 'b';
+              else row += ((x + y) % 4 === 0 ? 'w' : 'W');
+            } else if (y > 44 && Math.abs(dx) <= 12 && Math.abs(dx) >= 4) row += 'W';
+            else row += '.';
+          } else if (style === 'hollow') {
+            // Headless Reaper holding glowing spectral lantern!
+            if (y >= 14 && y <= 46 && Math.abs(dx) <= (y - 10) * 0.48) {
+              if (Math.hypot(dx, y - 25) < 4) row += 'C';
+              else if (y > 38 && x % 4 < 2) row += 'b';
+              else row += ((x % 3 === 0) ? 'w' : 'W');
+            } else if (y >= 6 && y <= 16 && Math.hypot(dx - 11, y - 11) < 5) {
+              row += (Math.hypot(dx - 11, y - 11) < 2.5 ? 'E' : 'b');
+            } else if (y >= 16 && y <= 24 && Math.abs(dx + 12) <= 3) {
+              row += 'g'; // shoulder cloak
+            } else row += '.';
+          } else {
+            // Frost Lich: Tall ice crown, floating skull & eldritch ice robe
+            if (y < 10 && Math.abs(dx) <= 10 && (x % 4 === 0)) row += 'b';
+            else if (y >= 6 && y <= 19 && Math.abs(dx) <= 7) {
+              if (y >= 11 && y <= 13 && (Math.abs(dx + 3) <= 1 || Math.abs(dx - 3) <= 1)) row += 'E';
+              else row += 'g';
+            } else if (y >= 19 && y <= 48 && Math.abs(dx) <= 6 + (y - 19) * 0.42) {
+              if (Math.hypot(dx, y - 28) < 4.5) row += 'C';
+              else if ((x + y) % 6 === 0) row += 'b';
+              else row += (dx % 3 === 0 ? 'w' : 'W');
+            } else row += '.';
+          }
+        }
+        g.push(row);
+      }
+      return makePixelSprite(g, pal);
+    }
+
+    SPRITES.bossMatriarch = makeBossSprite({ 'K': '#120612', 'W': '#301c28', 'w': '#542f42', 'B': '#8f1d4e', 'b': '#de457c', 'G': '#39693d', 'g': '#6ab865', 'C': '#ffcf5c', 'E': '#ff3b6b' }, 'matriarch');
+    SPRITES.bossIgnis     = makeBossSprite({ 'K': '#1a0704', 'W': '#421a14', 'w': '#752d1d', 'B': '#bf3d15', 'b': '#ff7726', 'g': '#ffd266', 'C': '#fff28a', 'E': '#ffffff' }, 'ignis');
+    SPRITES.bossHollow    = makeBossSprite({ 'K': '#081214', 'W': '#1c2b33', 'w': '#32515c', 'B': '#257d7d', 'b': '#52d6c7', 'g': '#47364f', 'C': '#b8fff3', 'E': '#ffe66d' }, 'hollow');
+    SPRITES.bossLich      = makeBossSprite({ 'K': '#050c17', 'W': '#142a47', 'w': '#285280', 'B': '#4389bf', 'b': '#8ce5ff', 'g': '#dffaff', 'C': '#ffffff', 'E': '#6effea' }, 'lich');
+  }
+  buildSprites();
+
+  // =========================================================================
+  // 4. COMPLETE 16 STAGES DATA (SEASONS 1, 2, 3, 4)
+  // =========================================================================
+  // Tile Key: # ground, S brick, = platform, ^ spikes, H hidden trap, ~ poison/lava/ice-water, I barrier, C checkpoint, D exit
+  // Entity Key: P player, m blightCap, w briarWisp, k gloomKnight, a ashRevenant, i emberImp, p pumpkinGhoul, l lanternPhantom, f frostThrall, o soul, h elixir, M shroom, B boss
+  const LEVELS = {
+    // --- SEASON 1: CURSED SPRING ---
+    '1-1': {
+      season: 1, name: '1-1: Weeping Courtyard', darkness: 0.25, music: 'spring',
+      rows: [
+        '..........................................................................................',
+        '..........................................................................................',
+        '..........................................................................................',
+        '..........................................................................................',
+        '.....................................................o.h.o................................',
+        '....................................................=======...............................',
+        '...........................................................................o...o..........',
+        '...........................o.o............................................=======.........',
+        '..........................=====...........o...o...........................................',
+        '....................o....................=======...............o.M.o................o..o..',
+        '...................===.....w........................w.........=======.......k......======.',
+        '.......o.o................................................................................',
+        '..P...=====..m............o...o......m.........m.........m............o....m....o.......D.',
+        '###############..H..##########..^^..#####~~~#######..H..#######..^^..###############..####',
+        'SSSSSSSSSSSSSSS#####SSSSSSSSSS######SSSSS~~~SSSSSSS#####SSSSSSS######SSSSSSSSSSSSSSS##SSSS'
+      ]
+    },
+    '1-2': {
+      season: 1, name: '1-2: Bleeding Orchard', darkness: 0.32, music: 'spring',
+      rows: [
+        '.................................................................................................',
+        '.................................................................................................',
+        '..................................................o.M.o..........................................',
+        '.................................................=======.....................o..h..o.............',
+        '..........................................w.................................=========............',
+        '..........................o.h.o..................................o...o...........................',
+        '.........................=======...................o.o..........=======..........................',
+        '..................o...............................=====........................w..........o..o...',
+        '.................===.........o...o.......................................................======..',
+        '............o...............=======.....m..................m..............k......................',
+        '...........===....w....................====....C....o.....====...........====....................',
+        '.....o.o..........................................=====........................o...m...o.......D.',
+        '..P.=====...m.............m........m.......H......................m.....H.....===========...#####',
+        '##########..^^..######~~~####..^^..###########..^^..######~~~##########..^^..####################',
+        'SSSSSSSSSS######SSSSSS~~~SSSS######SSSSSSSSSSS######SSSSSS~~~SSSSSSSSSS######SSSSSSSSSSSSSSSSSSSS'
+      ]
+    },
+    '1-3': {
+      season: 1, name: '1-3: Catacomb of Roots', darkness: 0.54, music: 'spring',
+      rows: [
+        'SSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSS',
+        'S..............................................................................................S',
+        'S..............................................................................................S',
+        'S...................................o.h.o..............................o.M.o...................S',
+        'S..................................=======............................=======..................S',
+        'S.....................o...o.....................w...........w......................o...o.......S',
+        'S....................=======......................................................=======......S',
+        'S.............o.....................................o...o......................................S',
+        'S............===........k..........o.M.o...........=======.......k..........o..h..o............S',
+        'S......o..........................=======.......................====.......=========...........S',
+        'S.....===........m..........C..................m.......................................o....D..S',
+        'S..P...........=====......=====......H.......=====....m.....H.......m.....=====.......==========',
+        '######...^^...#######~~~#######...#######...#######..####..####...######..#####..^^..###########',
+        'SSSSSS########SSSSSSS~~~SSSSSSS###SSSSSSS###SSSSSSS##SSSS##SSSS###SSSSSS##SSSSS######SSSSSSSSSSS'
+      ]
+    },
+    '1-4': {
+      season: 1, name: '1-4: Altar of the Thorn Matriarch', darkness: 0.34, music: 'boss', bossType: 'matriarch',
+      rows: [
+        'SSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSS',
+        'S......................................S',
+        'S......................................S',
+        'S......................................S',
+        'S......................................S',
+        'S......................................S',
+        'S..............o........o..............S',
+        'S.............====....====.............S',
+        'S......................................S',
+        'S.....====..................====.......S',
+        'S......................................S',
+        'S..........h..............M............S',
+        'S..P......====..........====......B....S',
+        '########################################',
+        'SSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSS'
+      ]
+    },
+
+    // --- SEASON 2: SCORCHED SUMMER ---
+    '2-1': {
+      season: 2, name: '2-1: Ashen Eclipse', darkness: 0.28, music: 'summer',
+      rows: [
+        '...........................................................................................',
+        '...........................................................................................',
+        '...........................................................................................',
+        '.....................................................o.M.o.................................',
+        '....................................................=======................................',
+        '........................o..h..o..........................................o...o.............',
+        '.......................=========.............i..........................=======............',
+        '...............o............................................o..o................I..........',
+        '..............===............o...o.........................======...............I..........',
+        '.............................=====.......a..........a...........................I...h.M.o..',
+        '.......o.o........................................=====.........................I..======..',
+        '..P...=====....a..........a.........C.......H................a........a.........I........D.',
+        '###############..^^..#########~~~######..########..^^..################..~~~..#############',
+        'SSSSSSSSSSSSSSS######SSSSSSSSS~~~SSSSSS##SSSSSSSS######SSSSSSSSSSSSSSSS##~~~##SSSSSSSSSSSSS'
+      ]
+    },
+    '2-2': {
+      season: 2, name: '2-2: Charred Citadel', darkness: 0.34, music: 'summer',
+      rows: [
+        '............................................................................................',
+        '............................................................................................',
+        '.................................................o.M.o......................................',
+        '................................................=======.................o..h..o.............',
+        '.........................................i.............................=========............',
+        '......................o...o..................................o...o..........................',
+        '.....................=======..................o..h..o.......=======.........................',
+        '..............o..............................=========..................i..........o...o....',
+        '.............===.........o...o....................................................=======...',
+        '.......o................=======.....a..........C.......a..............k.....................',
+        '......===.....i.....................................=====...........=====..........o..o.....',
+        '..P.................a...........a.........H.................a...............a.....======..D.',
+        '#########..~~~..#########..^^..#####..#######..~~~..###########..^^..#######################',
+        'SSSSSSSSS##~~~##SSSSSSSSS######SSSSS##SSSSSSS##~~~##SSSSSSSSSSS######SSSSSSSSSSSSSSSSSSSSSSS'
+      ]
+    },
+    '2-3': {
+      season: 2, name: '2-3: Magma Ossuary', darkness: 0.46, music: 'summer',
+      rows: [
+        'SSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSS',
+        'S........................................................................................S',
+        'S........................................................................................S',
+        'S.................................o.h.o..........................o.M.o...................S',
+        'S................................=======........................=======..................S',
+        'S...................o...o...................i...........i...................o...o........S',
+        'S..................=======.................................................=======.......S',
+        'S............o...................................o...o...................................S',
+        'S...........===.......k..........o.M.o..........=======.......k..........o..h..o.........S',
+        'S.....o.........................=======......................====.......=========...I....S',
+        'S....===.......a..........C................a........................................I.D..S',
+        'S.P..........=====......=====.....H......=====....a.....H.......a.....=====.........I.====',
+        '######..~~~..######..^^..#####...####...#######..~~~..#####...######..#####..~~~..########',
+        'SSSSSS##~~~##SSSSSS######SSSSS###SSSS###SSSSSSS##~~~##SSSSS###SSSSSS##SSSSS##~~~##SSSSSSSS'
+      ]
+    },
+    '2-4': {
+      season: 2, name: '2-4: Forge of Ignis', darkness: 0.30, music: 'boss', bossType: 'ignis',
+      rows: [
+        'SSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSS',
+        'S......................................S',
+        'S......................................S',
+        'S......................................S',
+        'S......................................S',
+        'S......................................S',
+        'S.............o..........o.............S',
+        'S............====......====............S',
+        'S......................................S',
+        'S....====..................====........S',
+        'S......................................S',
+        'S.........h..............M.............S',
+        'S..P.....====..........====.......B....S',
+        '########~~~################~~~##########',
+        'SSSSSSSS~~~SSSSSSSSSSSSSSSS~~~SSSSSSSSSS'
+      ]
+    },
+
+    // --- SEASON 3: HAUNTED AUTUMN ---
+    '3-1': {
+      season: 3, name: '3-1: Withered Windmills', darkness: 0.36, music: 'autumn',
+      rows: [
+        '..........................................................................................',
+        '..........................................................................................',
+        '...............................................o.M.o......................................',
+        '..............................................=======.....................................',
+        '.......................................l.........................o..h..o..................',
+        '........................o..h..o.................................=========.................',
+        '.......................=========................o...o.....................................',
+        '................o..............................=======..............l............o...o....',
+        '...............===..........o...o...............................................=======...',
+        '........o..................=======.....p................p.............k...................',
+        '.......===......l....................................=====..........=====.................',
+        '..P...........p...........p........C........H................p..............p....o.....D..',
+        '#########..^^..#######..~~~..##########..########..^^..###############..~~..##############',
+        'SSSSSSSSS######SSSSSSS##~~~##SSSSSSSSSS##SSSSSSSS######SSSSSSSSSSSSSSS##~~##SSSSSSSSSSSSSS'
+      ]
+    },
+    '3-2': {
+      season: 3, name: '3-2: Lantern Graveyard', darkness: 0.56, music: 'autumn',
+      rows: [
+        '............................................................................................',
+        '............................................................................................',
+        '...................................................o.M.o....................................',
+        '..................................................=======...............o..h..o.............',
+        '...........................................l...........................=========............',
+        '.........................o..h..o...............................o...o........................',
+        '........................=========................o..o.........=======.......................',
+        '.................o..............................======..................l...........o...o...',
+        '................===..........o...o.................................................=======..',
+        '..........o.................=======.....p................p............k.....................',
+        '.........===.....l............................C.......=====.........=====...........o..o....',
+        '..P.............p...........p.........H.......................p..............p.....======.D.',
+        '#########..~~~..######..^^..#####..#######..~~~..################..^^..#####################',
+        'SSSSSSSSS##~~~##SSSSSS######SSSSS##SSSSSSS##~~~##SSSSSSSSSSSSSSSS######SSSSSSSSSSSSSSSSSSSSS'
+      ]
+    },
+    '3-3': {
+      season: 3, name: '3-3: Hollow Mire', darkness: 0.52, music: 'autumn',
+      rows: [
+        'SSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSS',
+        'S........................................................................................S',
+        'S........................................................................................S',
+        'S.................................o.h.o..........................o.M.o...................S',
+        'S................................=======........................=======..................S',
+        'S...................o...o...................l...........l...................o...o........S',
+        'S..................=======.................................................=======.......S',
+        'S............o...................................o...o...................................S',
+        'S...........===.......k..........o.M.o..........=======.......k..........o..h..o.........S',
+        'S.....o.........................=======......................====.......=========........S',
+        'S....===.......p..........C................p.......................................o..D..S',
+        'S.P..........=====......=====.....H......=====....p.....H.......p.....=====.......========',
+        '######..~~~..######..^^..#####...####...#######..~~~..#####...######..#####..^^..#########',
+        'SSSSSS##~~~##SSSSSS######SSSSS###SSSS###SSSSSSS##~~~##SSSSS###SSSSSS##SSSSS######SSSSSSSSS'
+      ]
+    },
+    '3-4': {
+      season: 3, name: '3-4: Sanctum of Lord Hollow', darkness: 0.45, music: 'boss', bossType: 'hollow',
+      rows: [
+        'SSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSS',
+        'S......................................S',
+        'S......................................S',
+        'S......................................S',
+        'S......................................S',
+        'S......................................S',
+        'S.............o..........o.............S',
+        'S............====......====............S',
+        'S......................................S',
+        'S....====..................====........S',
+        'S......................................S',
+        'S.........h..............M.............S',
+        'S..P.....====..........====.......B....S',
+        '########################################',
+        'SSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSS'
+      ]
+    },
+
+    // --- SEASON 4: ETERNAL WINTER ---
+    '4-1': {
+      season: 4, name: '4-1: Frozen Catacombs', darkness: 0.34, music: 'winter',
+      rows: [
+        '..........................................................................................',
+        '..........................................................................................',
+        '................................................o.M.o.....................................',
+        '...............................................=======....................................',
+        '........................................l........................o..h..o..................',
+        '.......................o..h..o..................................=========.................',
+        '......................=========................o...o......................................',
+        '...............o..............................=======..............l.......I......o...o...',
+        '..............===..........o...o...........................................I.....=======..',
+        '.......o..................=======.....f................f............k......I..............',
+        '......===.......l...................................=====.........=====....I..............',
+        '..P...........f...........f........C.......H................f..............I.....o.....D..',
+        '#########..^^..#######..~~~..#########..#######..^^..###############..~~~..###############',
+        'SSSSSSSSS######SSSSSSS##~~~##SSSSSSSSS##SSSSSSS######SSSSSSSSSSSSSSS##~~~##SSSSSSSSSSSSSSS'
+      ]
+    },
+    '4-2': {
+      season: 4, name: '4-2: Blizzard Spire', darkness: 0.36, music: 'winter',
+      rows: [
+        '............................................................................................',
+        '............................................................................................',
+        '...................................................o.M.o....................................',
+        '..................................................=======...............o..h..o.............',
+        '...........................................l...........................=========............',
+        '.........................o..h..o...............................o...o........................',
+        '........................=========................o..o.........=======................I......',
+        '.................o..............................======..................l............I......',
+        '................===..........o...o...................................................I..o...',
+        '..........o.................=======.....f................f............k..............I.===..',
+        '.........===.....l............................C.......=====.........=====............I......',
+        '..P.............f...........f.........H.......................f..............f.......I...D..',
+        '#########..~~~..######..^^..#####..#######..~~~..################..^^..#####################',
+        'SSSSSSSSS##~~~##SSSSSS######SSSSS##SSSSSSS##~~~##SSSSSSSSSSSSSSSS######SSSSSSSSSSSSSSSSSSSSS'
+      ]
+    },
+    '4-3': {
+      season: 4, name: '4-3: Mirror Crypt', darkness: 0.56, music: 'winter',
+      rows: [
+        'SSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSS',
+        'S........................................................................................S',
+        'S........................................................................................S',
+        'S.................................o.h.o..........................o.M.o...................S',
+        'S................................=======........................=======..................S',
+        'S...................o...o...................l...........l...................o...o........S',
+        'S..................=======.................................................=======.......S',
+        'S............o...................................o...o...................................S',
+        'S...........===.......k..........o.M.o..........=======.......k..........o..h..o.........S',
+        'S.....o.........................=======......................====.......=========....I...S',
+        'S....===.......f..........C................f.........................................I.D.S',
+        'S.P..........=====......=====.....H......=====....f.....H.......f.....=====..........I.===',
+        '######..~~~..######..^^..#####...####...#######..~~~..#####...######..#####..^^..#########',
+        'SSSSSS##~~~##SSSSSS######SSSSS###SSSS###SSSSSSS##~~~##SSSSS###SSSSSS##SSSSS######SSSSSSSSS'
+      ]
+    },
+    '4-4': {
+      season: 4, name: '4-4: Throne of the Frost Lich', darkness: 0.42, music: 'boss', bossType: 'lich',
+      rows: [
+        'SSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSS',
+        'S......................................S',
+        'S......................................S',
+        'S......................................S',
+        'S......................................S',
+        'S......................................S',
+        'S.............o..........o.............S',
+        'S............====......====............S',
+        'S......................................S',
+        'S....====..................====........S',
+        'S......................................S',
+        'S.........h..............M.............S',
+        'S..P.....====..........====.......B....S',
+        '########~~~################~~~##########',
+        'SSSSSSSS~~~SSSSSSSSSSSSSSSS~~~SSSSSSSSSS'
+      ]
+    }
+  };
+
+  // =========================================================================
+  // 5. UNIFIED INPUT (KEYBOARD + MULTI-TOUCH VIRTUAL GAMEPAD + CANVAS TAPS)
+  // =========================================================================
+  const keys = {}, justPressed = {}, vKeys = {}, vJustPressed = {};
+  function setVirtualKey(code, down) {
+    if (down && !vKeys[code]) vJustPressed[code] = true;
+    vKeys[code] = down;
+  }
+  function triggerVirtualPress(code) { vJustPressed[code] = true; }
+
+  window.addEventListener('keydown', (e) => {
+    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) e.preventDefault();
+    if (!keys[e.code]) justPressed[e.code] = true;
+    keys[e.code] = true; audio.init();
+  });
+  window.addEventListener('keyup', (e) => { keys[e.code] = false; });
+
+  function isDown(...codes) { return codes.some((c) => keys[c] || vKeys[c]); }
+  function isPressed(...codes) { return codes.some((c) => justPressed[c] || vJustPressed[c]); }
+  function clearJustPressed() {
+    for (const k in justPressed) justPressed[k] = false;
+    for (const k in vJustPressed) vJustPressed[k] = false;
+  }
+
+  const isTouchDevice = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
+  let padMode = isTouchDevice ? 'on' : 'auto';
+  function syncTouchLayer() {
+    const show = padMode === 'on' || (padMode === 'auto' && isTouchDevice);
+    document.body.classList.toggle('touch-on', show);
+    document.getElementById('btn-pad-toggle').textContent = `Touch Pad: ${padMode.toUpperCase()}`;
+  }
+  syncTouchLayer();
+  document.getElementById('btn-pad-toggle').addEventListener('click', () => {
+    padMode = padMode === 'auto' ? 'on' : padMode === 'on' ? 'off' : 'auto';
+    syncTouchLayer();
+  });
+
+  // D-Pad Pointer Tracking
+  const dpadZone = document.getElementById('dpad-zone');
+  const dpElems = {
+    up: document.getElementById('dp-up'), down: document.getElementById('dp-down'),
+    left: document.getElementById('dp-left'), right: document.getElementById('dp-right')
+  };
+  let dpadPointerId = null;
+
+  function updateDpadFromPoint(clientX, clientY) {
+    const rect = dpadZone.getBoundingClientRect();
+    const dx = clientX - (rect.left + rect.width / 2);
+    const dy = clientY - (rect.top + rect.height / 2);
+    const r = rect.width / 2;
+    const left = dx < -r * 0.22, right = dx > r * 0.22;
+    const up = dy < -r * 0.28, down = dy > r * 0.28;
+
+    setVirtualKey('ArrowLeft', left);
+    setVirtualKey('ArrowRight', right);
+    setVirtualKey('V_MenuUp', up);
+    setVirtualKey('ArrowDown', down);
+
+    dpElems.left.classList.toggle('active', left);
+    dpElems.right.classList.toggle('active', right);
+    dpElems.up.classList.toggle('active', up);
+    dpElems.down.classList.toggle('active', down);
+  }
+  function releaseDpad() {
+    dpadPointerId = null;
+    ['ArrowLeft', 'ArrowRight', 'V_MenuUp', 'ArrowDown'].forEach((k) => setVirtualKey(k, false));
+    Object.values(dpElems).forEach((el) => el.classList.remove('active'));
+  }
+
+  dpadZone.addEventListener('pointerdown', (e) => {
+    e.preventDefault(); audio.init(); dpadPointerId = e.pointerId;
+    dpadZone.setPointerCapture(e.pointerId); updateDpadFromPoint(e.clientX, e.clientY); haptic(8);
+  });
+  dpadZone.addEventListener('pointermove', (e) => { if (e.pointerId === dpadPointerId) { e.preventDefault(); updateDpadFromPoint(e.clientX, e.clientY); } });
+  dpadZone.addEventListener('pointerup', (e) => { if (e.pointerId === dpadPointerId) releaseDpad(); });
+  dpadZone.addEventListener('pointercancel', (e) => { if (e.pointerId === dpadPointerId) releaseDpad(); });
+
+  function bindActionBtn(elemId, keyCode) {
+    const el = document.getElementById(elemId);
+    let pid = null;
+    el.addEventListener('pointerdown', (e) => {
+      e.preventDefault(); audio.init(); pid = e.pointerId;
+      el.setPointerCapture(e.pointerId); el.classList.add('active');
+      setVirtualKey(keyCode, true); haptic(10);
+    });
+    const end = (e) => {
+      if (e.pointerId !== pid) return;
+      pid = null; el.classList.remove('active'); setVirtualKey(keyCode, false);
+    };
+    el.addEventListener('pointerup', end);
+    el.addEventListener('pointercancel', end);
+  }
+  bindActionBtn('btn-jump', 'Space');
+  bindActionBtn('btn-bolt', 'KeyZ');
+  bindActionBtn('btn-dash', 'KeyX');
+  bindActionBtn('btn-assist', 'KeyC');
+
+  document.getElementById('t-pause').addEventListener('pointerdown', (e) => { e.preventDefault(); audio.init(); haptic(10); triggerVirtualPress('Escape'); });
+  document.getElementById('t-switch').addEventListener('pointerdown', (e) => { e.preventDefault(); audio.init(); haptic(10); triggerVirtualPress('KeyE'); });
+  document.getElementById('t-unlock').addEventListener('pointerdown', (e) => { e.preventDefault(); audio.init(); haptic(14); triggerVirtualPress('KeyB'); });
+  document.getElementById('t-mute').addEventListener('pointerdown', (e) => { e.preventDefault(); audio.init(); haptic(8); audio.toggleMute(); });
+  document.getElementById('t-full').addEventListener('pointerdown', async (e) => {
+    e.preventDefault(); audio.init(); haptic(10);
+    try {
+      if (!document.fullscreenElement) {
+        await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
+        if (screen.orientation && screen.orientation.lock) screen.orientation.lock('landscape').catch(() => {});
+      } else await document.exitFullscreen();
+    } catch (err) {}
+  });
+
+  canvas.addEventListener('pointerdown', (e) => {
+    audio.init();
+    const rect = canvas.getBoundingClientRect();
+    const cx = ((e.clientX - rect.left) / rect.width) * W;
+    const cy = ((e.clientY - rect.top) / rect.height) * H;
+
+    if (state.screen === 'title') {
+      if (cy >= 195 && cy <= 218) state.screen = 'select';
+      else loadStage('1-1', false);
+      haptic(12);
+    } else if (state.screen === 'select') {
+      for (let si = 0; si < 4; si++) {
+        const rowY = 36 + si * 54;
+        for (let sti = 0; sti < 4; sti++) {
+          const bx = 24 + sti * 110, by = rowY + 20;
+          if (cx >= bx && cx <= bx + 102 && cy >= by && cy <= by + 20) {
+            state.selectCursor.s = si; state.selectCursor.st = sti; haptic(14);
+            loadStage(SEASONS[si].stages[sti].code, false); return;
+          }
+        }
+      }
+      if (cy > H - 24) state.screen = 'title';
+    } else if (state.screen === 'paused') {
+      if (cy >= 105 && cy < 126) state.screen = 'playing';
+      else if (cy >= 126 && cy < 144) loadStage(state.currentStage, false);
+      else if (cy >= 144 && cy < 164) state.screen = 'select';
+      else if (cy >= 164 && cy < 190) triggerVirtualPress('KeyB');
+      haptic(10);
+    } else if (state.screen === 'gameover') {
+      if (cy > 148) { state.screen = 'title'; audio.startMusic('menu'); }
+      else loadStage(state.currentStage, false);
+      haptic(12);
+    } else if (state.screen === 'redeem' && state.redeemTimer > 1.3) {
+      advanceAfterStage(); haptic(14);
+    } else if (state.screen === 'victory') {
+      state.screen = 'select';
+    }
+  });
+
+  // =========================================================================
+  // 6. GAME STATE & ENTITIES
+  // =========================================================================
+  const state = {
+    screen: 'title', currentStage: '1-1', seasonIdx: 0,
+    unlockedCompanions: { thorn: false, cinder: false, hollow: false },
+    debugAllCompanions: false, selectedCompIdx: 0,
+    score: 0, souls: 0, cameraX: 0, cameraY: 0, shake: 0, time: 0,
+    redeemTimer: 0, redeemPhase: 0, redeemBossType: 'matriarch',
+    selectCursor: { s: 0, st: 0 }, bannerText: '', bannerTimer: 0
+  };
+
+  const level = {
+    w: 0, h: 0, grid: [], season: 1, darkness: 0.3, bossStage: false,
+    spawn: { x: 40, y: 160 }, checkpoint: null, exit: null,
+    enemies: [], pickups: [], projectiles: [], particles: [], floatingTexts: [],
+    boss: null, ambientMotes: []
+  };
+
+  const player = {
+    x: 40, y: 160, w: 12, h: 20, vx: 0, vy: 0, facing: 1,
+    onGround: false, coyoteTimer: 0, jumpBuffer: 0,
+    hp: 5, maxHp: 5, mana: 100, maxMana: 100,
+    invuln: 0, dashTimer: 0, dashCooldown: 0, castCooldown: 0,
+    afterimages: [], shieldActive: false, shieldTimer: 12, runFrame: 0
+  };
+
+  const companions = [
+    { id: 'thorn', x: 30, y: 140, cd: 0, autoTimer: 0 },
+    { id: 'cinder', x: 20, y: 130, cd: 0, autoTimer: 0 },
+    { id: 'hollow', x: 10, y: 140, cd: 0, autoTimer: 0 }
+  ];
+
+  // =========================================================================
+  // 7. HELPERS & STAGE LOADER
+  // =========================================================================
+  function spawnParticle(x, y, vx, vy, color, life = 0.5, size = 2, gravity = 120) {
+    level.particles.push({ x, y, vx, vy, color, life, maxLife: life, size, gravity });
+  }
+  function spawnBurst(x, y, color, count = 10, speed = 80) {
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * Math.PI * 2, sp = (0.3 + Math.random() * 0.7) * speed;
+      spawnParticle(x, y, Math.cos(a) * sp, Math.sin(a) * sp - 20, color, 0.35 + Math.random() * 0.35, Math.random() < 0.4 ? 3 : 2);
+    }
+  }
+  function addFloatText(x, y, text, color = '#fff') { level.floatingTexts.push({ x, y, text, color, life: 1.0 }); }
+  function showBanner(text, dur = 2.6) { state.bannerText = text; state.bannerTimer = dur; }
+  function getActiveCompanions() { return companions.filter((c) => state.unlockedCompanions[c.id]); }
+
+  function advanceAfterStage() {
+    const idx = STAGE_ORDER.indexOf(state.currentStage);
+    if (idx >= 0 && idx < STAGE_ORDER.length - 1) loadStage(STAGE_ORDER[idx + 1], true);
+    else { state.screen = 'victory'; audio.startMusic('victory'); }
+  }
+
+  function loadStage(code, keepStats = false) {
+    const data = LEVELS[code];
+    if (!data) return false;
+
+    state.currentStage = code;
+    state.seasonIdx = data.season - 1;
+    level.season = data.season;
+    level.darkness = data.darkness;
+    level.bossStage = !!data.bossType;
+    level.grid = data.rows.map((r) => r.split(''));
+    level.h = level.grid.length;
+    level.w = level.grid[0].length;
+    level.enemies = []; level.pickups = []; level.projectiles = [];
+    level.particles = []; level.floatingTexts = []; level.boss = null;
+    level.checkpoint = null; level.exit = null;
+
+    const bossMeta = {
+      matriarch: { name: 'THE THORN MATRIARCH', hp: 36, color: '#ff3b7f' },
+      ignis:     { name: 'IGNIS THE CINDER WARDEN', hp: 46, color: '#ff8822' },
+      hollow:    { name: 'LORD HOLLOW', hp: 54, color: '#5ce8d5' },
+      lich:      { name: 'THE FROST LICH', hp: 66, color: '#7ce0ff' }
+    };
+
+    for (let y = 0; y < level.h; y++) {
+      for (let x = 0; x < level.w; x++) {
+        const ch = level.grid[y][x];
+        const wx = x * TILE, wy = y * TILE;
+        if (ch === 'P') { level.spawn = { x: wx, y: wy - 4 }; level.grid[y][x] = '.'; }
+        else if (ch === 'D') { level.exit = { x: wx + 8, y: wy + 8 }; level.grid[y][x] = '.'; }
+        else if (ch === 'C') { level.checkpoint = { x: wx + 8, y: wy + 8, active: false }; level.grid[y][x] = '.'; }
+        else if (ch === 'm') { level.enemies.push({ type: 'blightCap', x: wx, y: wy, w: 14, h: 15, vx: -28, vy: 0, hp: 2, maxHp: 2, stomp: true, freeze: 0 }); level.grid[y][x] = '.'; }
+        else if (ch === 'w') { level.enemies.push({ type: 'briarWisp', x: wx, y: wy, baseY: wy, w: 14, h: 14, vx: -22, vy: 0, hp: 2, maxHp: 2, stomp: true, t: Math.random() * 6, shootCd: 1.8, freeze: 0 }); level.grid[y][x] = '.'; }
+        else if (ch === 'k') { level.enemies.push({ type: 'gloomKnight', x: wx, y: wy - 2, w: 14, h: 18, vx: -34, vy: 0, hp: 4, maxHp: 4, stomp: true, freeze: 0 }); level.grid[y][x] = '.'; }
+        else if (ch === 'a') { level.enemies.push({ type: 'ashRevenant', x: wx, y: wy + 2, w: 14, h: 14, vx: -38, vy: 0, hp: 3, maxHp: 3, stomp: true, freeze: 0 }); level.grid[y][x] = '.'; }
+        else if (ch === 'i') { level.enemies.push({ type: 'emberImp', x: wx, y: wy, baseY: wy, w: 14, h: 12, vx: -28, vy: 0, hp: 2, maxHp: 2, stomp: true, t: Math.random() * 6, shootCd: 1.6, freeze: 0 }); level.grid[y][x] = '.'; }
+        else if (ch === 'p') { level.enemies.push({ type: 'pumpkinGhoul', x: wx, y: wy + 2, w: 14, h: 14, vx: -42, vy: 0, hp: 3, maxHp: 3, stomp: true, freeze: 0 }); level.grid[y][x] = '.'; }
+        else if (ch === 'l') { level.enemies.push({ type: 'lanternPhantom', x: wx, y: wy, baseY: wy, w: 14, h: 12, vx: -26, vy: 0, hp: 3, maxHp: 3, stomp: true, t: Math.random() * 6, shootCd: 1.7, freeze: 0 }); level.grid[y][x] = '.'; }
+        else if (ch === 'f') { level.enemies.push({ type: 'frostThrall', x: wx, y: wy - 2, w: 14, h: 16, vx: -36, vy: 0, hp: 4, maxHp: 4, stomp: true, freeze: 0 }); level.grid[y][x] = '.'; }
+        else if (ch === 'o') { level.pickups.push({ type: 'soul', x: wx + 8, y: wy + 8, t: Math.random() * 6 }); level.grid[y][x] = '.'; }
+        else if (ch === 'h') { level.pickups.push({ type: 'elixir', x: wx + 8, y: wy + 8, t: Math.random() * 6 }); level.grid[y][x] = '.'; }
+        else if (ch === 'M') { level.pickups.push({ type: 'shroom', x: wx + 8, y: wy + 8, t: Math.random() * 6 }); level.grid[y][x] = '.'; }
+        else if (ch === 'B') {
+          const btype = data.bossType || 'matriarch';
+          const meta = bossMeta[btype];
+          level.boss = {
+            type: btype, name: meta.name, color: meta.color,
+            x: wx - 24, y: wy - 36, w: 40, h: 48,
+            hp: meta.hp, maxHp: meta.hp, phase: 1, timer: 1.4,
+            targetX: wx - 24, targetY: wy - 36, flash: 0, defeated: false, hazards: []
+          };
+          level.grid[y][x] = '.';
+        }
+      }
+    }
+
+    level.ambientMotes = [];
+    for (let i = 0; i < 32; i++) {
+      level.ambientMotes.push({
+        x: Math.random() * W, y: Math.random() * H,
+        vx: (level.season === 4 ? -28 : -12) - Math.random() * 20,
+        vy: level.season === 2 ? -8 - Math.random() * 14 : 10 + Math.random() * 18,
+        size: Math.random() < 0.3 ? 2 : 1, t: Math.random() * 10
+      });
+    }
+
+    player.x = level.spawn.x; player.y = level.spawn.y;
+    player.vx = 0; player.vy = 0; player.facing = 1;
+    player.invuln = 0.6; player.dashTimer = 0; player.afterimages = [];
+    if (!keepStats) { player.hp = player.maxHp; player.mana = player.maxMana; }
+    companions.forEach((c, idx) => { c.x = player.x - (idx + 1) * 16; c.y = player.y - 8; c.cd = 0; });
+
+    state.cameraX = Math.max(0, Math.min(level.w * TILE - W, player.x - W * 0.35));
+    state.cameraY = Math.max(0, Math.min(level.h * TILE - H, player.y - H * 0.55));
+    state.screen = 'playing';
+    showBanner(data.name, 2.8);
+    audio.startMusic(data.music);
+    if (level.bossStage) audio.sfxBossRoar();
+    return true;
+  }
+
+  // =========================================================================
+  // 8. COLLISION & GAMEPLAY MECHANICS
+  // =========================================================================
+  function getTile(tx, ty) {
+    if (tx < 0 || tx >= level.w) return 'S';
+    if (ty < 0) return '.';
+    if (ty >= level.h) return '~';
+    return level.grid[ty][tx];
+  }
+  function isSolid(ch) { return ch === '#' || ch === 'S' || ch === 'I'; }
+  function rectOverlap(a, b) {
+    return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+  }
+
+  function hurtPlayer(dmg = 1, knockX = 0) {
+    if (player.invuln > 0 || player.dashTimer > 0) return;
+    if (player.shieldActive) {
+      player.shieldActive = false; player.invuln = 1.0; state.shake = 5;
+      audio.sfxCast(); haptic(20);
+      spawnBurst(player.x + 6, player.y + 10, '#ffaa33', 16, 110);
+      addFloatText(player.x, player.y - 8, 'SHIELDED!', '#ffd266');
+      return;
+    }
+
+    player.hp -= dmg; player.invuln = 1.25;
+    player.vy = -170; player.vx = knockX || -player.facing * 95;
+    state.shake = 7; audio.sfxHit(); haptic(32);
+    spawnBurst(player.x + 6, player.y + 10, '#e62e5c', 14, 100);
+    if (player.hp <= 0) { player.hp = 0; state.screen = 'gameover'; audio.stopMusic(); }
+  }
+
+  function meltNearbyBarriers(radius) {
+    const px = player.x + 6, py = player.y + 10;
+    for (let y = 0; y < level.h; y++) {
+      for (let x = 0; x < level.w; x++) {
+        if (level.grid[y][x] === 'I') {
+          const bx = x * TILE + 8, by = y * TILE + 8;
+          if (Math.hypot(bx - px, by - py) < radius) {
+            level.grid[y][x] = '.';
+            spawnBurst(bx, by, '#ff9436', 10, 75);
+            addFloatText(bx - 12, by - 8, 'MELTED!', '#ffd266');
+          }
+        }
+      }
+    }
+  }
+
+  function triggerCompanionAssist() {
+    const active = getActiveCompanions();
+    if (active.length === 0) { addFloatText(player.x, player.y - 10, 'No Companion!', '#aaa'); return; }
+    const comp = active[state.selectedCompIdx % active.length];
+    const def = COMPANION_DEFS.find((d) => d.id === comp.id);
+    if (comp.cd > 0) { addFloatText(comp.x, comp.y - 8, `${Math.ceil(comp.cd)}s`, '#bbb'); return; }
+
+    comp.cd = def.cooldown; audio.sfxCompanion(); haptic(18); state.shake = 3;
+
+    if (comp.id === 'thorn') {
+      addFloatText(comp.x, comp.y - 10, 'THORN VOLLEY!', def.glow);
+      for (let i = -2; i <= 2; i++) {
+        level.projectiles.push({
+          from: 'player', kind: 'thorn', x: comp.x, y: comp.y,
+          vx: player.facing * 200, vy: i * 45, dmg: 2, life: 1.6, color: '#ff70a6', homing: true
+        });
+      }
+      spawnBurst(comp.x, comp.y, '#ff70a6', 14, 90);
+    } else if (comp.id === 'cinder') {
+      addFloatText(comp.x, comp.y - 10, 'SOLAR NOVA!', def.glow);
+      player.shieldActive = true;
+      spawnBurst(player.x + 6, player.y + 10, '#ff8822', 24, 150);
+      level.enemies.forEach((e) => { if (Math.hypot(e.x - player.x, e.y - player.y) < 110) damageEnemy(e, 4, '#ffaa33'); });
+      if (level.boss && !level.boss.defeated && Math.hypot(level.boss.x + 20 - player.x, level.boss.y + 24 - player.y) < 130) damageBoss(4);
+      meltNearbyBarriers(96);
+    } else if (comp.id === 'hollow') {
+      addFloatText(comp.x, comp.y - 10, 'SPECTRAL FREEZE!', def.glow);
+      spawnBurst(comp.x, comp.y, '#6ef7e8', 22, 140);
+      level.enemies.forEach((e) => { if (Math.abs(e.x - player.x) < 260) { e.freeze = 3.5; damageEnemy(e, 1, '#99fff5'); } });
+      if (level.boss && !level.boss.defeated) damageBoss(2);
+    }
+  }
+
+  function damageEnemy(e, dmg, burstColor = '#e04f87') {
+    e.hp -= dmg; spawnBurst(e.x + e.w / 2, e.y + e.h / 2, burstColor, 8, 75);
+    if (e.hp <= 0) {
+      e.dead = true; state.score += 100; audio.sfxStomp(); haptic(12);
+      spawnBurst(e.x + e.w / 2, e.y + e.h / 2, burstColor, 14, 100);
+      level.pickups.push({ type: 'soul', x: e.x + e.w / 2, y: e.y + e.h / 2, t: 0 });
+    }
+  }
+
+  function damageBoss(dmg) {
+    const b = level.boss;
+    if (!b || b.defeated) return;
+    b.hp = Math.max(0, b.hp - dmg);
+    b.flash = 0.14; state.shake = 4;
+    spawnBurst(b.x + b.w / 2, b.y + b.h / 2, b.color, 10, 95);
+    if (b.hp <= b.maxHp * 0.5 && b.phase === 1) {
+      b.phase = 2; audio.sfxBossRoar(); haptic(28);
+      addFloatText(b.x, b.y - 10, 'PHASE 2: ENRAGED!', b.color); state.shake = 8;
+    }
+    if (b.hp <= 0) {
+      b.defeated = true;
+      level.projectiles = level.projectiles.filter((p) => p.from === 'player');
+      b.hazards = []; state.score += 2000;
+      audio.stopMusic(); audio.sfxRedeem(); haptic(35);
+      spawnBurst(b.x + b.w / 2, b.y + b.h / 2, '#fff', 42, 150);
+
+      if (b.type === 'lich') {
+        state.screen = 'victory';
+        audio.startMusic('victory');
+      } else {
+        state.redeemBossType = b.type;
+        state.screen = 'redeem';
+        state.redeemTimer = 0;
+        state.redeemPhase = 0;
+      }
+    }
+  }
+
+  function updatePlayer(dt) {
+    if (player.invuln > 0) player.invuln -= dt;
+    if (player.dashCooldown > 0) player.dashCooldown -= dt;
+    if (player.castCooldown > 0) player.castCooldown -= dt;
+    player.mana = Math.min(player.maxMana, player.mana + 2.5 * dt);
+
+    if (isPressed('KeyE', 'ShiftLeft', 'ShiftRight')) {
+      const active = getActiveCompanions();
+      if (active.length > 0) {
+        state.selectedCompIdx = (state.selectedCompIdx + 1) % active.length;
+        const c = COMPANION_DEFS.find((d) => d.id === active[state.selectedCompIdx].id);
+        addFloatText(player.x, player.y - 14, c.name, c.glow);
+      }
+    }
+    if (isPressed('KeyC', 'KeyL')) triggerCompanionAssist();
+
+    if (isPressed('KeyX', 'KeyK') && player.dashCooldown <= 0 && player.dashTimer <= 0) {
+      player.dashTimer = 0.17; player.dashCooldown = 0.65;
+      player.vx = player.facing * 275; player.vy = 0;
+      audio.sfxDash(); spawnBurst(player.x + 6, player.y + 10, '#802863', 10, 70);
+    }
+
+    if (isPressed('KeyZ', 'KeyJ') && player.castCooldown <= 0 && player.mana >= 12) {
+      player.mana -= 12; player.castCooldown = 0.24; audio.sfxCast();
+      level.projectiles.push({
+        from: 'player', kind: 'bolt',
+        x: player.x + (player.facing > 0 ? 14 : -2), y: player.y + 8,
+        vx: player.facing * 245, vy: 0, dmg: 2, life: 1.1, color: '#ff4f8b'
+      });
+      spawnBurst(player.x + 6 + player.facing * 8, player.y + 8, '#ff77a8', 5, 50);
+    }
+
+    const moveDir = (isDown('ArrowRight', 'KeyD') ? 1 : 0) - (isDown('ArrowLeft', 'KeyA') ? 1 : 0);
+    if (player.dashTimer > 0) {
+      player.dashTimer -= dt;
+      player.afterimages.push({ x: player.x, y: player.y, facing: player.facing, life: 0.2 });
+    } else {
+      if (moveDir !== 0) {
+        player.facing = moveDir; player.vx += moveDir * 980 * dt;
+        if (Math.abs(player.vx) > 130) player.vx = moveDir * 130;
+      } else {
+        const drop = 1050 * dt;
+        if (Math.abs(player.vx) <= drop) player.vx = 0;
+        else player.vx -= Math.sign(player.vx) * drop;
+      }
+      player.vy += 760 * dt;
+      if (player.vy > 320) player.vy = 320;
+      if (!isDown('ArrowUp', 'KeyW', 'Space') && player.vy < -95) player.vy += 1200 * dt;
+    }
+
+    if (player.onGround) player.coyoteTimer = 0.09;
+    else player.coyoteTimer -= dt;
+    if (isPressed('ArrowUp', 'KeyW', 'Space')) player.jumpBuffer = 0.1;
+    else player.jumpBuffer -= dt;
+
+    if (player.jumpBuffer > 0 && player.coyoteTimer > 0) {
+      player.vy = -286; player.onGround = false; player.coyoteTimer = 0; player.jumpBuffer = 0;
+      audio.sfxJump(); spawnBurst(player.x + 6, player.y + player.h, '#946186', 5, 40);
+    }
+
+    player.x += player.vx * dt;
+    let left = Math.floor(player.x / TILE), right = Math.floor((player.x + player.w - 0.01) / TILE);
+    let top = Math.floor(player.y / TILE), bottom = Math.floor((player.y + player.h - 0.01) / TILE);
+    for (let ty = top; ty <= bottom; ty++) {
+      for (let tx = left; tx <= right; tx++) {
+        if (isSolid(getTile(tx, ty))) {
+          if (player.vx > 0) player.x = tx * TILE - player.w;
+          else if (player.vx < 0) player.x = (tx + 1) * TILE;
+          player.vx = 0;
+        }
+      }
+    }
+
+    const prevBottom = player.y + player.h;
+    player.y += player.vy * dt;
+    player.onGround = false;
+    left = Math.floor(player.x / TILE); right = Math.floor((player.x + player.w - 0.01) / TILE);
+    top = Math.floor(player.y / TILE); bottom = Math.floor((player.y + player.h - 0.01) / TILE);
+    for (let ty = top; ty <= bottom; ty++) {
+      for (let tx = left; tx <= right; tx++) {
+        const ch = getTile(tx, ty);
+        if (isSolid(ch)) {
+          if (player.vy > 0) { player.y = ty * TILE - player.h; player.vy = 0; player.onGround = true; }
+          else if (player.vy < 0) { player.y = (ty + 1) * TILE; player.vy = 0; }
+        } else if (ch === '=' && player.vy >= 0 && prevBottom <= ty * TILE + 4) {
+          player.y = ty * TILE - player.h; player.vy = 0; player.onGround = true;
+        }
+      }
+    }
+
+    const cx = Math.floor((player.x + player.w / 2) / TILE);
+    const cy = Math.floor((player.y + player.h - 2) / TILE);
+    const feetTile = getTile(cx, cy);
+    if (feetTile === '^' || feetTile === 'H') hurtPlayer(1);
+    else if (feetTile === '~') {
+      hurtPlayer(1);
+      if (player.hp > 0) {
+        const safe = level.checkpoint && level.checkpoint.active ? level.checkpoint : level.spawn;
+        player.x = safe.x; player.y = safe.y - 8; player.vx = 0; player.vy = 0;
+      }
+    }
+
+    if (level.checkpoint && !level.checkpoint.active && Math.hypot(player.x + 6 - level.checkpoint.x, player.y + 10 - level.checkpoint.y) < 22) {
+      level.checkpoint.active = true; audio.sfxHeal();
+      addFloatText(level.checkpoint.x - 16, level.checkpoint.y - 14, 'CHECKPOINT!', '#9effa8');
+      spawnBurst(level.checkpoint.x, level.checkpoint.y, '#9effa8', 16, 80);
+    }
+
+    if (level.exit && Math.hypot(player.x + 6 - level.exit.x, player.y + 10 - level.exit.y) < 18) {
+      audio.sfxRedeem(); advanceAfterStage();
+    }
+
+    player.afterimages.forEach((a) => (a.life -= dt));
+    player.afterimages = player.afterimages.filter((a) => a.life > 0);
+    player.runFrame = (Math.abs(player.vx) > 10 && player.onGround) ? player.runFrame + dt * 10 : 0;
+  }
+
+  function updateCompanions(dt) {
+    const active = getActiveCompanions();
+    active.forEach((c, idx) => {
+      if (c.cd > 0) c.cd = Math.max(0, c.cd - dt);
+      const targetX = player.x + 6 - player.facing * (18 + idx * 16);
+      const targetY = player.y - 6 - Math.sin(state.time * 3 + idx * 2) * 5 - idx * 4;
+      c.x += (targetX - c.x) * Math.min(1, dt * 6.5);
+      c.y += (targetY - c.y) * Math.min(1, dt * 6.5);
+
+      c.autoTimer += dt;
+      if (c.id === 'thorn' && c.autoTimer >= 2.2) {
+        let target = null, bestD = 175;
+        level.enemies.forEach((e) => {
+          const d = Math.hypot(e.x - c.x, e.y - c.y);
+          if (d < bestD) { bestD = d; target = e; }
+        });
+        if (!target && level.boss && !level.boss.defeated) target = level.boss;
+        if (target) {
+          c.autoTimer = 0;
+          const dx = (target.x + (target.w || 14) / 2) - c.x, dy = (target.y + (target.h || 14) / 2) - c.y;
+          const len = Math.max(1, Math.hypot(dx, dy));
+          level.projectiles.push({
+            from: 'player', kind: 'thorn', x: c.x, y: c.y,
+            vx: (dx / len) * 190, vy: (dy / len) * 190, dmg: 1, life: 1.4, color: '#ff85b3', homing: true
+          });
+        }
+      } else if (c.id === 'cinder') {
+        if (!player.shieldActive) {
+          player.shieldTimer -= dt;
+          if (player.shieldTimer <= 0) {
+            player.shieldActive = true; player.shieldTimer = 15;
+            addFloatText(player.x, player.y - 12, 'EMBER SHIELD', '#ffd266');
+            spawnBurst(player.x + 6, player.y + 10, '#ff9933', 10, 60);
+          }
+        }
+        if (c.autoTimer >= 0.4) { c.autoTimer = 0; meltNearbyBarriers(42); }
+      } else if (c.id === 'hollow' && c.autoTimer >= 6.0) {
+        c.autoTimer = 0;
+        const near = level.enemies.find((e) => Math.hypot(e.x - c.x, e.y - c.y) < 120);
+        if (near) { near.freeze = 2.0; spawnBurst(near.x + 7, near.y + 7, '#80fff0', 8, 50); }
+      }
+    });
+
+    const assistBtn = document.getElementById('btn-assist'), assistSub = document.getElementById('assist-sub');
+    if (active.length === 0) { assistBtn.classList.add('on-cd'); assistSub.textContent = 'NONE'; }
+    else {
+      const sel = active[state.selectedCompIdx % active.length];
+      assistBtn.classList.toggle('on-cd', sel.cd > 0);
+      assistSub.textContent = sel.cd > 0 ? `${Math.ceil(sel.cd)}s` : sel.id.toUpperCase();
+    }
+  }
+
+  function updateEnemies(dt) {
+    level.enemies.forEach((e) => {
+      if (e.freeze > 0) { e.freeze -= dt; return; }
+      const isFlyer = (e.type === 'briarWisp' || e.type === 'emberImp' || e.type === 'lanternPhantom');
+      if (isFlyer) {
+        e.t += dt * 2.5; e.x += e.vx * dt; e.y = e.baseY + Math.sin(e.t) * 10;
+        const tx = Math.floor((e.x + (e.vx > 0 ? e.w : 0)) / TILE), ty = Math.floor((e.y + 7) / TILE);
+        if (isSolid(getTile(tx, ty))) e.vx *= -1;
+        e.shootCd -= dt;
+        if (e.shootCd <= 0 && Math.hypot(player.x - e.x, player.y - e.y) < 195) {
+          e.shootCd = 2.3;
+          const dx = player.x + 6 - (e.x + 7), dy = player.y + 10 - (e.y + 7), d = Math.max(1, Math.hypot(dx, dy));
+          const col = e.type === 'emberImp' ? '#ff9933' : e.type === 'lanternPhantom' ? '#6ef7e8' : '#ff427b';
+          level.projectiles.push({ from: 'enemy', kind: 'spore', x: e.x + 7, y: e.y + 7, vx: (dx / d) * 112, vy: (dy / d) * 112, dmg: 1, life: 2.2, color: col });
+        }
+      } else {
+        e.vy += 650 * dt; e.x += e.vx * dt;
+        const frontX = Math.floor((e.x + (e.vx > 0 ? e.w + 1 : -1)) / TILE);
+        const midY = Math.floor((e.y + e.h / 2) / TILE), floorY = Math.floor((e.y + e.h + 2) / TILE);
+        if (isSolid(getTile(frontX, midY)) || !isSolid(getTile(frontX, floorY))) e.vx *= -1;
+        e.y += e.vy * dt;
+        const botY = Math.floor((e.y + e.h) / TILE), cx = Math.floor((e.x + e.w / 2) / TILE);
+        if (isSolid(getTile(cx, botY))) { e.y = botY * TILE - e.h; e.vy = 0; }
+      }
+
+      if (rectOverlap(player, e)) {
+        const falling = player.vy > 20, above = (player.y + player.h) - player.vy * dt <= e.y + 8;
+        if (e.stomp && falling && above) {
+          player.vy = -240; damageEnemy(e, 2, '#f774a6'); addFloatText(e.x, e.y - 6, 'STOMP!', '#ffd6e7');
+        } else hurtPlayer(1, player.x < e.x ? -110 : 110);
+      }
+    });
+    level.enemies = level.enemies.filter((e) => !e.dead);
+  }
+
+  function updateBoss(dt) {
+    const b = level.boss;
+    if (!b || b.defeated) return;
+    if (b.flash > 0) b.flash -= dt;
+    b.timer -= dt;
+    b.x += (b.targetX - b.x) * Math.min(1, dt * 2.6);
+    b.y += (b.targetY + Math.sin(state.time * 2.4) * 10 - b.y) * Math.min(1, dt * 3);
+
+    const rage = b.phase === 2 ? 0.65 : 1.0;
+    if (b.timer <= 0) {
+      const roll = Math.random();
+      if (roll < 0.42) {
+        // Aimed spread attack tailored per boss
+        const count = b.phase === 2 ? 5 : 3;
+        for (let i = 0; i < count; i++) {
+          const dx = (player.x + 6) - (b.x + 20);
+          const dy = (player.y + 10) - (b.y + 20) + (i - Math.floor(count / 2)) * 28;
+          const len = Math.max(1, Math.hypot(dx, dy));
+          const spd = b.phase === 2 ? 160 : 130;
+          level.projectiles.push({
+            from: 'enemy', kind: 'bossShot', x: b.x + 20, y: b.y + 20,
+            vx: (dx / len) * spd, vy: (dy / len) * spd, dmg: 1, life: 3.0, color: b.color
+          });
+        }
+        b.timer = 1.55 * rage;
+      } else if (roll < 0.75) {
+        // Floor Pillar / Root / Magma / Ice Eruption
+        const label = b.type === 'ignis' ? 'MAGMA GEYSER!' : b.type === 'hollow' ? 'SOUL LANTERNS!' : b.type === 'lich' ? 'GLACIAL SPIKES!' : 'ROOT ERUPTION!';
+        for (let k = -1; k <= 1; k++) {
+          const vx = Math.max(24, Math.min(level.w * TILE - 32, player.x + k * 46));
+          b.hazards.push({ x: vx, y: (level.h - 2) * TILE, timer: 0.75, active: 0.55, color: b.color });
+        }
+        addFloatText(b.x - 8, b.y - 10, label, b.color);
+        b.timer = 1.95 * rage;
+      } else {
+        // Arena dash/teleport + sky rain
+        b.targetX = b.x > (level.w * TILE) / 2 ? 48 : (level.w * TILE) - 96;
+        if (b.type === 'hollow' || b.type === 'lich') {
+          spawnBurst(b.x + 20, b.y + 24, b.color, 16, 80);
+          b.x = b.targetX;
+        }
+        const rainCount = b.phase === 2 ? 6 : 4;
+        for (let i = 0; i < rainCount; i++) {
+          level.projectiles.push({
+            from: 'enemy', kind: 'spore',
+            x: 40 + Math.random() * (level.w * TILE - 80), y: 20,
+            vx: (Math.random() - 0.5) * 45, vy: 90 + Math.random() * 45,
+            dmg: 1, life: 3.2, color: b.color
+          });
+        }
+        b.timer = 1.85 * rage;
+      }
+    }
+
+    b.hazards.forEach((v) => {
+      if (v.timer > 0) v.timer -= dt;
+      else {
+        v.active -= dt;
+        if (rectOverlap(player, { x: v.x - 6, y: v.y - 34, w: 12, h: 34 })) hurtPlayer(1);
+      }
+    });
+    b.hazards = b.hazards.filter((v) => v.timer > 0 || v.active > 0);
+    if (rectOverlap(player, b)) hurtPlayer(1, player.x < b.x + 20 ? -120 : 120);
+  }
+
+  function updateProjectilesAndPickups(dt) {
+    level.projectiles.forEach((p) => {
+      p.life -= dt;
+      if (p.homing && p.from === 'player') {
+        let target = null, best = 180;
+        level.enemies.forEach((e) => { const d = Math.hypot(e.x - p.x, e.y - p.y); if (d < best) { best = d; target = e; } });
+        if (!target && level.boss && !level.boss.defeated) target = level.boss;
+        if (target) {
+          const dx = target.x + (target.w || 14) / 2 - p.x, dy = target.y + (target.h || 14) / 2 - p.y;
+          const len = Math.max(1, Math.hypot(dx, dy));
+          p.vx += (dx / len) * 520 * dt; p.vy += (dy / len) * 520 * dt;
+          const sp = Math.hypot(p.vx, p.vy);
+          if (sp > 210) { p.vx = (p.vx / sp) * 210; p.vy = (p.vy / sp) * 210; }
+        }
+      }
+      p.x += p.vx * dt; p.y += p.vy * dt;
+      if (Math.random() < 0.45) spawnParticle(p.x, p.y, 0, 0, p.color, 0.18, 2, 0);
+
+      const tx = Math.floor(p.x / TILE), ty = Math.floor(p.y / TILE);
+      const hitTile = getTile(tx, ty);
+      // Witch Bolts can shatter 'I' ice/cinder barriers too so players never soft-lock!
+      if (p.from === 'player' && hitTile === 'I') {
+        level.grid[ty][tx] = '.';
+        p.life = 0;
+        spawnBurst(tx * TILE + 8, ty * TILE + 8, '#8ceeff', 10, 75);
+        return;
+      }
+      if (isSolid(hitTile) && p.kind !== 'thorn') {
+        p.life = 0; spawnBurst(p.x, p.y, p.color, 5, 45); return;
+      }
+
+      if (p.from === 'player') {
+        for (const e of level.enemies) {
+          if (p.x >= e.x && p.x <= e.x + e.w && p.y >= e.y && p.y <= e.y + e.h) {
+            damageEnemy(e, p.dmg, p.color); p.life = 0; return;
+          }
+        }
+        if (level.boss && !level.boss.defeated) {
+          const b = level.boss;
+          if (p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h) {
+            damageBoss(p.dmg); p.life = 0; return;
+          }
+        }
+      } else if (p.x >= player.x && p.x <= player.x + player.w && p.y >= player.y && p.y <= player.y + player.h) {
+        hurtPlayer(p.dmg); p.life = 0;
+      }
+    });
+    level.projectiles = level.projectiles.filter((p) => p.life > 0);
+
+    level.pickups.forEach((pk) => {
+      pk.t += dt * 4;
+      if (Math.hypot(player.x + 6 - pk.x, player.y + 10 - pk.y) < 15) {
+        pk.taken = true;
+        if (pk.type === 'soul') {
+          player.mana = Math.min(player.maxMana, player.mana + 22);
+          state.souls += 1; state.score += 50; audio.sfxPickup();
+          addFloatText(pk.x - 6, pk.y - 6, '+22 MP', '#9ec5ff');
+        } else if (pk.type === 'elixir') {
+          player.hp = Math.min(player.maxHp, player.hp + 1);
+          state.score += 100; audio.sfxHeal();
+          addFloatText(pk.x - 6, pk.y - 6, '+1 HP', '#ff7096');
+        } else {
+          player.mana = player.maxMana; player.hp = Math.min(player.maxHp, player.hp + 1);
+          state.score += 200; audio.sfxHeal();
+          addFloatText(pk.x - 12, pk.y - 8, 'CURSED SHROOM!', '#e08aff');
+        }
+        spawnBurst(pk.x, pk.y, '#e8a8ff', 8, 55);
+      }
+    });
+    level.pickups = level.pickups.filter((pk) => !pk.taken);
+  }
+
+  // =========================================================================
+  // 9. MAIN UPDATE
+  // =========================================================================
+  function update(dt) {
+    state.time += dt;
+    if (state.bannerTimer > 0) state.bannerTimer -= dt;
+    if (state.shake > 0) state.shake = Math.max(0, state.shake - dt * 22);
+
+    if (isPressed('KeyB')) {
+      state.debugAllCompanions = !state.debugAllCompanions;
+      state.unlockedCompanions.thorn = state.debugAllCompanions;
+      state.unlockedCompanions.cinder = state.debugAllCompanions;
+      state.unlockedCompanions.hollow = state.debugAllCompanions;
+      player.shieldActive = state.debugAllCompanions;
+      if (state.debugAllCompanions) { audio.sfxRedeem(); showBanner('ALL 3 BOSS COMPANIONS UNLOCKED!', 2.5); }
+      else showBanner('COMPANION DEBUG RESET', 2.0);
+    }
+    if (isPressed('KeyM')) audio.toggleMute();
+
+    if (state.screen === 'title') {
+      if (isPressed('Enter', 'Space', 'KeyZ')) loadStage('1-1', false);
+      else if (isPressed('KeyS', 'Tab', 'KeyX')) state.screen = 'select';
+      clearJustPressed(); return;
+    }
+
+    if (state.screen === 'select') {
+      if (isPressed('ArrowDown', 'KeyS')) state.selectCursor.s = (state.selectCursor.s + 1) % 4;
+      if (isPressed('ArrowUp', 'KeyW', 'V_MenuUp')) state.selectCursor.s = (state.selectCursor.s + 3) % 4;
+      if (isPressed('ArrowRight', 'KeyD')) state.selectCursor.st = (state.selectCursor.st + 1) % 4;
+      if (isPressed('ArrowLeft', 'KeyA')) state.selectCursor.st = (state.selectCursor.st + 3) % 4;
+      if (isPressed('Enter', 'Space', 'KeyZ')) {
+        loadStage(SEASONS[state.selectCursor.s].stages[state.selectCursor.st].code, false);
+      }
+      if (isPressed('Escape', 'KeyP', 'KeyX')) state.screen = 'title';
+      clearJustPressed(); return;
+    }
+
+    if (state.screen === 'paused') {
+      if (isPressed('Escape', 'KeyP', 'Space')) state.screen = 'playing';
+      if (isPressed('KeyS', 'KeyX')) state.screen = 'select';
+      if (isPressed('KeyR', 'KeyZ')) loadStage(state.currentStage, false);
+      clearJustPressed(); return;
+    }
+
+    if (state.screen === 'gameover') {
+      if (isPressed('Enter', 'Space', 'KeyR', 'KeyZ')) loadStage(state.currentStage, false);
+      else if (isPressed('Escape', 'KeyX')) { state.screen = 'title'; audio.startMusic('menu'); }
+      clearJustPressed(); return;
+    }
+
+    if (state.screen === 'redeem') {
+      state.redeemTimer += dt;
+      if (state.redeemTimer > 1.1 && state.redeemPhase === 0) {
+        state.redeemPhase = 1;
+        if (state.redeemBossType === 'matriarch') state.unlockedCompanions.thorn = true;
+        else if (state.redeemBossType === 'ignis') { state.unlockedCompanions.cinder = true; player.shieldActive = true; }
+        else if (state.redeemBossType === 'hollow') state.unlockedCompanions.hollow = true;
+        spawnBurst(player.x + 6, player.y, '#ffd4e5', 24, 90);
+      }
+      if (state.redeemTimer > 3.6 || (state.redeemTimer > 1.5 && isPressed('Enter', 'Space', 'KeyZ'))) {
+        advanceAfterStage();
+      }
+      clearJustPressed(); return;
+    }
+
+    if (state.screen === 'victory') {
+      if (isPressed('Enter', 'Space', 'KeyZ')) state.screen = 'select';
+      clearJustPressed(); return;
+    }
+
+    if (isPressed('Escape', 'KeyP')) { state.screen = 'paused'; clearJustPressed(); return; }
+
+    updatePlayer(dt);
+    updateCompanions(dt);
+    updateEnemies(dt);
+    updateBoss(dt);
+    updateProjectilesAndPickups(dt);
+
+    level.particles.forEach((pt) => { pt.life -= dt; pt.vy += pt.gravity * dt; pt.x += pt.vx * dt; pt.y += pt.vy * dt; });
+    level.particles = level.particles.filter((pt) => pt.life > 0);
+    level.floatingTexts.forEach((ft) => { ft.life -= dt; ft.y -= 18 * dt; });
+    level.floatingTexts = level.floatingTexts.filter((ft) => ft.life > 0);
+
+    level.ambientMotes.forEach((m) => {
+      m.t += dt; m.x += (m.vx + Math.sin(m.t * 2) * 8) * dt; m.y += m.vy * dt;
+      if (m.x < 0) m.x += W; if (m.y > H) m.y -= H; if (m.y < 0) m.y += H;
+    });
+
+    const targetCamX = Math.max(0, Math.min(level.w * TILE - W, player.x + player.facing * 24 - W * 0.45));
+    const targetCamY = Math.max(0, Math.min(level.h * TILE - H, player.y - H * 0.55));
+    state.cameraX += (targetCamX - state.cameraX) * Math.min(1, dt * 7);
+    state.cameraY += (targetCamY - state.cameraY) * Math.min(1, dt * 7);
+
+    clearJustPressed();
+  }
+
+  // =========================================================================
+  // 10. RENDERING
+  // =========================================================================
+  function drawBackground() {
+    const season = SEASONS[state.seasonIdx];
+    const pal = season.palette;
+    const grad = ctx.createLinearGradient(0, 0, 0, H);
+    grad.addColorStop(0, pal.skyTop); grad.addColorStop(0.55, pal.skyMid); grad.addColorStop(1, pal.skyBot);
+    ctx.fillStyle = grad; ctx.fillRect(0, 0, W, H);
+
+    const moonX = W * 0.76 - state.cameraX * 0.04, moonY = 52;
+    if (level.season === 1) {
+      ctx.fillStyle = 'rgba(220, 48, 92, 0.16)'; ctx.beginPath(); ctx.arc(moonX, moonY, 34, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#d93860'; ctx.beginPath(); ctx.arc(moonX, moonY, 22, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#9e1c3f'; ctx.fillRect(moonX - 10, moonY - 6, 7, 5); ctx.fillRect(moonX + 4, moonY + 4, 8, 6);
+    } else if (level.season === 2) {
+      ctx.fillStyle = 'rgba(255, 115, 30, 0.25)'; ctx.beginPath(); ctx.arc(moonX, moonY, 36, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#ff9833'; ctx.beginPath(); ctx.arc(moonX, moonY, 23, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#120605'; ctx.beginPath(); ctx.arc(moonX, moonY, 19, 0, Math.PI * 2); ctx.fill();
+    } else if (level.season === 3) {
+      ctx.fillStyle = 'rgba(240, 175, 65, 0.18)'; ctx.beginPath(); ctx.arc(moonX, moonY, 34, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#f2b149'; ctx.beginPath(); ctx.arc(moonX, moonY, 21, 0, Math.PI * 2); ctx.fill();
+    } else {
+      ctx.fillStyle = 'rgba(130, 220, 255, 0.18)'; ctx.beginPath(); ctx.arc(moonX, moonY, 36, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#bfefff'; ctx.beginPath(); ctx.arc(moonX, moonY, 21, 0, Math.PI * 2); ctx.fill();
+    }
+
+    const bg1 = ['', '#1b0c21', '#290f0d', '#191321', '#0d1b30'][level.season];
+    const bg2 = ['', '#26122c', '#3b1712', '#261c29', '#162b47'][level.season];
+    ctx.fillStyle = bg1;
+    for (let i = -1; i < 10; i++) {
+      const px = ((i * 80 - state.cameraX * 0.18) % (W + 160)) - 80, h = 70 + (i % 3) * 26;
+      ctx.fillRect(px, H - h, 26, h);
+      ctx.beginPath(); ctx.moveTo(px - 3, H - h); ctx.lineTo(px + 13, H - h - 26); ctx.lineTo(px + 29, H - h); ctx.fill();
+    }
+    ctx.fillStyle = bg2;
+    for (let i = -1; i < 14; i++) {
+      const px = ((i * 55 - state.cameraX * 0.38) % (W + 110)) - 55, h = 38 + ((i * 17) % 30);
+      ctx.fillRect(px, H - h, 14, h); ctx.fillRect(px - 6, H - h + 8, 26, 4);
+    }
+
+    level.ambientMotes.forEach((m) => {
+      ctx.fillStyle = pal.mote;
+      ctx.fillRect(Math.floor(m.x), Math.floor(m.y), m.size, m.size);
+    });
+  }
+
+  function drawTiles(cx, cy) {
+    const tset = SPRITES.tiles[level.season] || SPRITES.tiles[1];
+    const startX = Math.max(0, Math.floor(cx / TILE)), endX = Math.min(level.w - 1, Math.ceil((cx + W) / TILE));
+    const startY = Math.max(0, Math.floor(cy / TILE)), endY = Math.min(level.h - 1, Math.ceil((cy + H) / TILE));
+
+    for (let y = startY; y <= endY; y++) {
+      for (let x = startX; x <= endX; x++) {
+        const ch = level.grid[y][x];
+        if (ch === '.') continue;
+        const sx = Math.floor(x * TILE - cx), sy = Math.floor(y * TILE - cy);
+        if (ch === '#') ctx.drawImage(tset.ground, sx, sy);
+        else if (ch === 'S') ctx.drawImage(tset.stone, sx, sy);
+        else if (ch === '=') ctx.drawImage(tset.plat, sx, sy);
+        else if (ch === '^') ctx.drawImage(tset.spike, sx, sy);
+        else if (ch === '~') ctx.drawImage(tset.liquid, sx, sy);
+        else if (ch === 'I') {
+          ctx.fillStyle = level.season === 2 ? '#ff8b33' : '#5ee2ff';
+          ctx.fillRect(sx + 2, sy, TILE - 4, TILE);
+          ctx.fillStyle = '#ffffff'; ctx.fillRect(sx + 5, sy + 2, 3, TILE - 4);
+        } else if (ch === 'H') {
+          if (state.unlockedCompanions.thorn) {
+            ctx.drawImage(tset.spike, sx, sy);
+            ctx.strokeStyle = 'rgba(255, 110, 175, 0.85)'; ctx.strokeRect(sx + 0.5, sy + 0.5, TILE - 1, TILE - 1);
+          } else {
+            ctx.globalAlpha = 0.25 + Math.sin(state.time * 5) * 0.1;
+            ctx.drawImage(tset.spike, sx, sy); ctx.globalAlpha = 1;
+          }
+        }
+      }
+    }
+  }
+
+  function drawSpriteFlipped(sprite, x, y, facing) {
+    ctx.save();
+    if (facing < 0) { ctx.translate(x + sprite.width, y); ctx.scale(-1, 1); ctx.drawImage(sprite, 0, 0); }
+    else ctx.drawImage(sprite, x, y);
+    ctx.restore();
+  }
+
+  function drawLighting(cx, cy) {
+    const active = getActiveCompanions();
+    const hasHollow = active.some((c) => c.id === 'hollow');
+    const darkAmt = Math.max(0.1, level.darkness - (hasHollow ? 0.24 : 0));
+
+    lightCtx.globalCompositeOperation = 'source-over';
+    lightCtx.clearRect(0, 0, W, H);
+    lightCtx.fillStyle = `rgba(8, 3, 14, ${darkAmt})`;
+    lightCtx.fillRect(0, 0, W, H);
+
+    lightCtx.globalCompositeOperation = 'destination-out';
+    const addLight = (wx, wy, r) => {
+      const sx = wx - cx, sy = wy - cy;
+      const g = lightCtx.createRadialGradient(sx, sy, r * 0.15, sx, sy, r);
+      g.addColorStop(0, 'rgba(0,0,0,1)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+      lightCtx.fillStyle = g;
+      lightCtx.beginPath(); lightCtx.arc(sx, sy, r, 0, Math.PI * 2); lightCtx.fill();
+    };
+
+    addLight(player.x + 6, player.y + 10, hasHollow ? 155 : 80);
+    active.forEach((c) => addLight(c.x + 7, c.y + 7, c.id === 'hollow' ? 115 : 48));
+    level.projectiles.forEach((p) => addLight(p.x, p.y, 34));
+    if (level.exit) addLight(level.exit.x, level.exit.y, 55);
+    if (level.checkpoint) addLight(level.checkpoint.x, level.checkpoint.y, 44);
+    if (level.boss && !level.boss.defeated) addLight(level.boss.x + 20, level.boss.y + 24, 95);
+
+    ctx.drawImage(lightCanvas, 0, 0);
+  }
+
+  function drawHUD() {
+    ctx.fillStyle = 'rgba(14, 6, 18, 0.82)'; ctx.fillRect(6, 6, 174, 34);
+    ctx.strokeStyle = '#632954'; ctx.strokeRect(6.5, 6.5, 173, 33);
+
+    for (let i = 0; i < player.maxHp; i++) {
+      const hx = 12 + i * 13, hy = 11;
+      ctx.fillStyle = i < player.hp ? '#e82c5c' : '#301a28';
+      ctx.fillRect(hx + 1, hy, 3, 3); ctx.fillRect(hx + 5, hy, 3, 3);
+      ctx.fillRect(hx, hy + 2, 9, 4); ctx.fillRect(hx + 2, hy + 6, 5, 2); ctx.fillRect(hx + 4, hy + 8, 1, 1);
+    }
+    if (player.shieldActive) {
+      ctx.fillStyle = '#ffbb33'; ctx.fillRect(80, 11, 8, 8);
+      ctx.fillStyle = '#fff'; ctx.fillRect(82, 13, 4, 4);
+    }
+
+    ctx.fillStyle = '#1b1224'; ctx.fillRect(12, 24, 96, 8);
+    const mpW = Math.floor((player.mana / player.maxMana) * 94);
+    ctx.fillStyle = '#8b42f5'; ctx.fillRect(13, 25, mpW, 6);
+    ctx.fillStyle = '#c496ff'; ctx.fillRect(13, 25, mpW, 2);
+
+    ctx.fillStyle = '#f0d8ea'; ctx.font = 'bold 8px monospace';
+    ctx.fillText(`SOULS:${state.souls}`, 114, 18);
+    ctx.fillText(`PTS:${state.score}`, 114, 30);
+
+    ctx.fillStyle = 'rgba(14, 6, 18, 0.82)'; ctx.fillRect(W - 156, 6, 150, 34);
+    ctx.strokeStyle = '#632954'; ctx.strokeRect(W - 155.5, 6.5, 149, 33);
+    ctx.fillStyle = '#f5bfd9';
+    ctx.fillText(`STAGE ${state.currentStage}`, W - 148, 17);
+
+    const active = getActiveCompanions();
+    if (active.length === 0) {
+      ctx.fillStyle = '#7c6482'; ctx.fillText('No Companion (B)', W - 148, 30);
+    } else {
+      active.forEach((c, i) => {
+        const ix = W - 148 + i * 48, iy = 21;
+        const selected = (state.selectedCompIdx % active.length) === i;
+        ctx.fillStyle = selected ? '#4a1b3d' : '#1b0c1e'; ctx.fillRect(ix, iy, 44, 16);
+        if (selected) { ctx.strokeStyle = '#ff94c8'; ctx.strokeRect(ix + 0.5, iy + 0.5, 43, 15); }
+        const sp = c.id === 'thorn' ? SPRITES.compThorn : c.id === 'cinder' ? SPRITES.compCinder : SPRITES.compHollow;
+        ctx.drawImage(sp, ix + 2, iy + 2, 12, 12);
+        ctx.fillStyle = c.cd > 0 ? '#99809c' : '#fff';
+        ctx.fillText(c.cd > 0 ? `${Math.ceil(c.cd)}s` : 'RDY', ix + 18, iy + 11);
+      });
+    }
+
+    if (level.boss && !level.boss.defeated) {
+      const b = level.boss;
+      ctx.fillStyle = 'rgba(16, 5, 16, 0.88)'; ctx.fillRect(90, H - 26, 300, 18);
+      ctx.strokeStyle = b.color; ctx.strokeRect(90.5, H - 25.5, 299, 17);
+      ctx.fillStyle = '#ffd1e3'; ctx.fillText(b.name, 96, H - 18);
+      ctx.fillStyle = '#2d0c1b'; ctx.fillRect(96, H - 14, 288, 4);
+      ctx.fillStyle = b.color; ctx.fillRect(96, H - 14, Math.floor((b.hp / b.maxHp) * 288), 4);
+    }
+
+    if (state.bannerTimer > 0) {
+      ctx.fillStyle = 'rgba(12, 4, 16, 0.85)'; ctx.fillRect(90, 48, 300, 22);
+      ctx.strokeStyle = '#b34278'; ctx.strokeRect(90.5, 48.5, 299, 21);
+      ctx.fillStyle = '#ffe0f0'; ctx.font = 'bold 10px monospace'; ctx.textAlign = 'center';
+      ctx.fillText(state.bannerText, W / 2, 62); ctx.textAlign = 'left';
+    }
+  }
+
+  function drawWorld() {
+    const sx = state.shake > 0 ? (Math.random() - 0.5) * state.shake : 0;
+    const sy = state.shake > 0 ? (Math.random() - 0.5) * state.shake : 0;
+    const cx = Math.floor(state.cameraX + sx), cy = Math.floor(state.cameraY + sy);
+
+    drawBackground();
+    drawTiles(cx, cy);
+
+    if (level.checkpoint) {
+      const lx = Math.floor(level.checkpoint.x - cx), ly = Math.floor(level.checkpoint.y - cy);
+      ctx.fillStyle = '#402c3d'; ctx.fillRect(lx - 2, ly - 10, 4, 18);
+      ctx.fillStyle = level.checkpoint.active ? '#80ff95' : '#6b4d66'; ctx.fillRect(lx - 4, ly - 12, 8, 6);
+    }
+
+    if (level.exit) {
+      const ex = Math.floor(level.exit.x - cx), ey = Math.floor(level.exit.y - cy);
+      ctx.fillStyle = '#4a2142'; ctx.fillRect(ex - 10, ey - 18, 20, 26);
+      ctx.fillStyle = '#cf488b';
+      ctx.beginPath(); ctx.arc(ex, ey - 5, 7 + Math.sin(state.time * 5) * 1.5, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#ffd9ed'; ctx.beginPath(); ctx.arc(ex, ey - 5, 3, 0, Math.PI * 2); ctx.fill();
+    }
+
+    level.pickups.forEach((pk) => {
+      const px = Math.floor(pk.x - cx), py = Math.floor(pk.y - cy + Math.sin(pk.t) * 2.5);
+      if (pk.type === 'soul') { ctx.fillStyle = '#75b5ff'; ctx.fillRect(px - 3, py - 3, 6, 6); ctx.fillStyle = '#e0f0ff'; ctx.fillRect(px - 1, py - 1, 2, 2); }
+      else if (pk.type === 'elixir') { ctx.fillStyle = '#eb3468'; ctx.fillRect(px - 3, py - 2, 6, 6); ctx.fillStyle = '#ffd1df'; ctx.fillRect(px - 1, py - 4, 2, 2); }
+      else { ctx.fillStyle = '#b54dff'; ctx.fillRect(px - 4, py - 4, 8, 5); ctx.fillStyle = '#f3d9ff'; ctx.fillRect(px - 2, py + 1, 4, 4); }
+    });
+
+    const enemySprites = {
+      blightCap: SPRITES.blightCap, briarWisp: SPRITES.briarWisp, gloomKnight: SPRITES.gloomKnight,
+      ashRevenant: SPRITES.ashRevenant, emberImp: SPRITES.emberImp, pumpkinGhoul: SPRITES.pumpkinGhoul,
+      lanternPhantom: SPRITES.lanternPhantom, frostThrall: SPRITES.frostThrall
+    };
+    level.enemies.forEach((e) => {
+      const ex = Math.floor(e.x - cx), ey = Math.floor(e.y - cy);
+      drawSpriteFlipped(enemySprites[e.type] || SPRITES.blightCap, ex, ey, e.vx >= 0 ? 1 : -1);
+      if (e.freeze > 0) { ctx.fillStyle = 'rgba(130, 245, 255, 0.45)'; ctx.fillRect(ex, ey, e.w, e.h); }
+    });
+
+    if (level.boss && !level.boss.defeated) {
+      const b = level.boss;
+      b.hazards.forEach((v) => {
+        const vx = Math.floor(v.x - cx), vy = Math.floor(v.y - cy);
+        if (v.timer > 0) { ctx.fillStyle = v.color; ctx.globalAlpha = 0.7; ctx.fillRect(vx - 6, vy - 4, 12, 4); ctx.globalAlpha = 1; }
+        else { ctx.fillStyle = '#2d1429'; ctx.fillRect(vx - 5, vy - 34, 10, 34); ctx.fillStyle = v.color; ctx.fillRect(vx - 2, vy - 34, 4, 34); }
+      });
+      ctx.save();
+      if (b.flash > 0) ctx.filter = 'brightness(2.2)';
+      const bSp = b.type === 'ignis' ? SPRITES.bossIgnis : b.type === 'hollow' ? SPRITES.bossHollow : b.type === 'lich' ? SPRITES.bossLich : SPRITES.bossMatriarch;
+      ctx.drawImage(bSp, Math.floor(b.x - cx - 4), Math.floor(b.y - cy - 2));
+      ctx.restore();
+    }
+
+    player.afterimages.forEach((a) => {
+      ctx.globalAlpha = a.life * 2.5;
+      drawSpriteFlipped(SPRITES.playerJump, Math.floor(a.x - cx - 2), Math.floor(a.y - cy), a.facing);
+    });
+    ctx.globalAlpha = 1;
+
+    if (player.invuln <= 0 || Math.floor(state.time * 20) % 2 === 0) {
+      let pSprite = SPRITES.playerIdle;
+      if (!player.onGround) pSprite = SPRITES.playerJump;
+      else if (Math.abs(player.vx) > 12) pSprite = SPRITES.playerRun[Math.floor(player.runFrame) % 3];
+      drawSpriteFlipped(pSprite, Math.floor(player.x - cx - 2), Math.floor(player.y - cy), player.facing);
+
+      if (player.shieldActive) {
+        ctx.strokeStyle = 'rgba(255, 195, 70, 0.75)';
+        ctx.beginPath(); ctx.arc(Math.floor(player.x - cx + 6), Math.floor(player.y - cy + 10), 13, 0, Math.PI * 2); ctx.stroke();
+      }
+    }
+
+    getActiveCompanions().forEach((c) => {
+      const sp = c.id === 'thorn' ? SPRITES.compThorn : c.id === 'cinder' ? SPRITES.compCinder : SPRITES.compHollow;
+      ctx.drawImage(sp, Math.floor(c.x - cx), Math.floor(c.y - cy));
+    });
+
+    level.projectiles.forEach((p) => {
+      const px = Math.floor(p.x - cx), py = Math.floor(p.y - cy);
+      ctx.fillStyle = p.color; ctx.fillRect(px - 3, py - 3, 6, 6);
+      ctx.fillStyle = '#fff'; ctx.fillRect(px - 1, py - 1, 2, 2);
+    });
+
+    level.particles.forEach((pt) => {
+      ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife);
+      ctx.fillStyle = pt.color; ctx.fillRect(Math.floor(pt.x - cx), Math.floor(pt.y - cy), pt.size, pt.size);
+    });
+    ctx.globalAlpha = 1;
+
+    drawLighting(cx, cy);
+
+    ctx.font = 'bold 8px monospace';
+    level.floatingTexts.forEach((ft) => { ctx.fillStyle = ft.color; ctx.fillText(ft.text, Math.floor(ft.x - cx), Math.floor(ft.y - cy)); });
+
+    drawHUD();
+  }
+
+  function drawTitleScreen() {
+    drawBackground();
+    ctx.fillStyle = 'rgba(8, 3, 12, 0.55)'; ctx.fillRect(0, 0, W, H);
+    ctx.strokeStyle = '#85285b'; ctx.lineWidth = 2; ctx.strokeRect(28, 22, W - 56, H - 44); ctx.lineWidth = 1;
+
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#d93860'; ctx.font = 'bold 26px monospace'; ctx.fillText('BLOOD & BRIAR', W / 2, 72);
+    ctx.fillStyle = '#f2cfe2'; ctx.font = 'bold 10px monospace'; ctx.fillText('ALL 4 SEASONS / 16 STAGES — WITCH-PLUMBER', W / 2, 90);
+
+    ctx.drawImage(SPRITES.playerIdle, W / 2 - 42, 110, 32, 40);
+    ctx.drawImage(SPRITES.compThorn, W / 2 + 2, 116 + Math.sin(state.time * 4) * 3, 16, 16);
+    ctx.drawImage(SPRITES.compCinder, W / 2 + 22, 112 + Math.cos(state.time * 4) * 3, 16, 16);
+    ctx.drawImage(SPRITES.compHollow, W / 2 + 42, 118 + Math.sin(state.time * 4 + 1) * 3, 16, 16);
+
+    ctx.fillStyle = '#ffb8d6'; ctx.font = 'bold 11px monospace';
+    if (Math.floor(state.time * 2.5) % 2 === 0) ctx.fillText('[ TAP SCREEN OR JUMP TO START ]', W / 2, 180);
+
+    ctx.fillStyle = 'rgba(66, 22, 54, 0.85)'; ctx.fillRect(W / 2 - 115, 195, 230, 19);
+    ctx.strokeStyle = '#d95b96'; ctx.strokeRect(W / 2 - 115, 195, 230, 19);
+    ctx.fillStyle = '#ffe3f2'; ctx.font = 'bold 9px monospace';
+    ctx.fillText('STAGE SELECT (ALL 16 STAGES UNLOCKED)', W / 2, 207);
+
+    ctx.fillStyle = '#b99cc2'; ctx.font = '8px monospace';
+    ctx.fillText('Tap ALL [B] anytime to test all 3 Boss Companions!', W / 2, 232);
+    ctx.textAlign = 'left';
+  }
+
+  function drawStageSelect() {
+    ctx.fillStyle = '#0d0612'; ctx.fillRect(0, 0, W, H);
+    ctx.textAlign = 'center'; ctx.fillStyle = '#f5b8d5'; ctx.font = 'bold 11px monospace';
+    const curSt = SEASONS[state.selectCursor.s].stages[state.selectCursor.st];
+    ctx.fillText(`SELECT STAGE: ${curSt.code} — ${curSt.title}`, W / 2, 20);
+    ctx.textAlign = 'left';
+
+    SEASONS.forEach((s, si) => {
+      const y = 36 + si * 54;
+      const isRow = state.selectCursor.s === si;
+      ctx.fillStyle = isRow ? 'rgba(84, 24, 62, 0.45)' : 'rgba(25, 12, 30, 0.6)';
+      ctx.fillRect(16, y, W - 32, 46);
+      ctx.strokeStyle = isRow ? s.palette.accent : '#3e2042';
+      ctx.strokeRect(16.5, y + 0.5, W - 33, 45);
+
+      ctx.fillStyle = s.palette.accent; ctx.font = 'bold 9px monospace';
+      ctx.fillText(`S${s.id}: ${s.name}`, 24, y + 14);
+
+      s.stages.forEach((st, sti) => {
+        const bx = 24 + sti * 110, by = y + 20;
+        const selected = isRow && state.selectCursor.st === sti;
+        ctx.fillStyle = selected ? '#732150' : '#241229';
+        ctx.fillRect(bx, by, 102, 20);
+        if (selected) { ctx.strokeStyle = '#ff9ec9'; ctx.strokeRect(bx + 0.5, by + 0.5, 101, 19); }
+        ctx.fillStyle = '#f7dff0'; ctx.font = '8px monospace';
+        ctx.fillText(`${st.code} ${st.boss ? '★BOSS' : 'PLAY'}`, bx + 6, by + 13);
+      });
+    });
+
+    ctx.textAlign = 'center'; ctx.fillStyle = '#c4a9cf'; ctx.font = '8px monospace';
+    ctx.fillText('TAP ANY STAGE BOX TO PLAY   |   TAP HERE OR DASH TO GO BACK', W / 2, H - 8);
+    ctx.textAlign = 'left';
+  }
+
+  function drawOverlayBox(title, lines, border = '#b83b72') {
+    ctx.fillStyle = 'rgba(8, 2, 12, 0.78)'; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = '#17091c'; ctx.fillRect(68, 56, W - 136, H - 112);
+    ctx.strokeStyle = border; ctx.lineWidth = 2; ctx.strokeRect(68, 56, W - 136, H - 112); ctx.lineWidth = 1;
+
+    ctx.textAlign = 'center'; ctx.fillStyle = '#ffd1e6'; ctx.font = 'bold 13px monospace';
+    ctx.fillText(title, W / 2, 84);
+    ctx.font = '9px monospace'; ctx.fillStyle = '#d1b8d9';
+    lines.forEach((ln, i) => ctx.fillText(ln, W / 2, 112 + i * 19));
+    ctx.textAlign = 'left';
+  }
+
+  function render() {
+    if (state.screen === 'title') drawTitleScreen();
+    else if (state.screen === 'select') drawStageSelect();
+    else {
+      drawWorld();
+      if (state.screen === 'paused') {
+        drawOverlayBox('GRIMOIRE PAUSED (TAP OPTION)', [
+          'RESUME GAME (JUMP / PAUSE)',
+          'RESTART STAGE (BOLT / R)',
+          'STAGE SELECT (DASH / S)',
+          `TOGGLE COMPANIONS [B] (${getActiveCompanions().length}/3)`
+        ]);
+      } else if (state.screen === 'gameover') {
+        drawOverlayBox('CONSUMED BY THE CURSE', [
+          `Score: ${state.score}   Souls: ${state.souls}`,
+          'TAP TOP / JUMP : RETRY STAGE',
+          'TAP BOTTOM / DASH : TITLE SCREEN'
+        ], '#d9264d');
+      } else if (state.screen === 'redeem') {
+        const msgMap = {
+          matriarch: ['The Thorn Matriarch sheds her thorns!', 'THORN SPIRIT joins you (Homing Darts + Reveals Traps)', 'TAP OR PRESS JUMP FOR SEASON 2!'],
+          ignis:     ['Ignis casts off his molten rage!', 'CINDER WARDEN joins you (Fire Shield + Melts Barriers)', 'TAP OR PRESS JUMP FOR SEASON 3!'],
+          hollow:    ['Lord Hollow bows his spectral lantern!', 'LORD HOLLOW joins you (Lantern Light + Freezes Foes)', 'TAP OR PRESS JUMP FOR SEASON 4!']
+        };
+        const m = msgMap[state.redeemBossType] || msgMap.matriarch;
+        drawOverlayBox('CURSE BROKEN — BOSS REDEEMED!', [
+          m[0], m[1], 'Switch Companion: E / COMP | Skill: C / SKILL', m[2]
+        ], '#ff96bc');
+      } else if (state.screen === 'victory') {
+        drawOverlayBox('ETERNAL WINTER CONQUERED — VICTORY!', [
+          'The Frost Lich falls! All 4 Seasons are freed!',
+          `Final Score: ${state.score}   Dark Souls: ${state.souls}`,
+          'TAP OR PRESS JUMP FOR STAGE SELECT'
+        ], '#ffd166');
+      }
+    }
+  }
+
+  // =========================================================================
+  // 11. UI CONTROLS & LOOP
+  // =========================================================================
+  document.getElementById('btn-mute').addEventListener('click', () => { audio.init(); audio.toggleMute(); });
+  let crtOn = true;
+  document.getElementById('btn-crt').addEventListener('click', () => {
+    crtOn = !crtOn;
+    document.getElementById('scanlines').style.display = crtOn ? 'block' : 'none';
+    document.getElementById('btn-crt').textContent = `CRT: ${crtOn ? 'ON' : 'OFF'}`;
+  });
+
+  let lastTime = performance.now();
+  function loop(now) {
+    const dt = Math.min(0.033, (now - lastTime) / 1000);
+    lastTime = now;
+    update(dt);
+    render();
+    requestAnimationFrame(loop);
+  }
+
+  audio.startMusic('menu');
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
+```

@@ -1,0 +1,6 @@
+{
+  "name": "Blood & Briar",
+  "description": "A 16-stage dark-fantasy action platformer across 4 cursed seasons featuring fire-breathing dragon bosses, redeemable companions, and adaptive seasonal music.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
